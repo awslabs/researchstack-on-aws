@@ -78,7 +78,12 @@ Parameters:
     AllowedPattern: '^$|^arn:aws:s3:::.+$'
     ConstraintDescription: 'Must be a valid S3 bucket ARN (arn:aws:s3:::bucket-name) or blank'
 
+  PermissionsBoundaryName:
+    Type: String
+    Default: ''  # permissions-boundary-default
+    Description: 'IAM permissions boundary policy in this account to attach to the roles this template creates. Leave as is; your administrator sets it.'
 Conditions:
+  HasPermissionsBoundary: !Not [!Equals [!Ref PermissionsBoundaryName, '']]
   HasOwner: !Not [!Equals [!Ref Owner, '']]
   HasS3: !Not [!Equals [!Ref S3BucketArn, '']]
 
@@ -149,6 +154,7 @@ Resources:
   VpcCidrLookupRole:
     Type: AWS::IAM::Role
     Properties:
+      PermissionsBoundary: !If [HasPermissionsBoundary, !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/${PermissionsBoundaryName}', !Ref 'AWS::NoValue']
       AssumeRolePolicyDocument:
         Version: '2012-10-17'
         Statement:

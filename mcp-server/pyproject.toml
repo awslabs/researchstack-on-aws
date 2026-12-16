@@ -1,0 +1,46 @@
+[project]
+name = "researchstack-mcp-server"
+version = "0.1.0"
+description = "MCP server for ResearchStack on AWS — template guidance, cost estimation, and deployment"
+requires-python = ">=3.11"
+dependencies = [
+    # Bounded to the major versions this server is tested against, so installs
+    # still get patch/minor security fixes but not an untested major release.
+    "mcp>=2.2.0,<3",
+    "boto3>=1.35.0,<2",
+    "pyyaml>=6.0.3,<7",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+    "pytest-cov>=6.0",
+    # cloudformation extra pulls in moto's CFN deps (incl. openapi-spec-validator)
+    "moto[cloudformation]>=5.0",
+]
+
+[project.scripts]
+# Console-script entry point — lets the server run as `researchstack-mcp-server`,
+# the form uvx and mcp.json use (matches how other AWS MCP servers ship).
+researchstack-mcp-server = "server:main"
+
+[build-system]
+requires = ["hatchling==1.27.0"]
+build-backend = "hatchling.build"
+
+# Build hook: bundles repo-root data (templates/docs/portfolios) into
+# researchstack_data/ so it ships in the wheel. See hatch_build.py / ADR 0009.
+[tool.hatch.build.targets.wheel.hooks.custom]
+path = "hatch_build.py"
+
+[tool.hatch.build.targets.wheel]
+# Ship the entrypoint module, the tool/core packages, and the bundled data.
+# researchstack_data/ is gitignored, so it must be force-included (which also
+# overrides VCS-ignore) rather than relying on default file selection.
+packages = ["tools", "core"]
+force-include = { "server.py" = "server.py", "researchstack_data" = "researchstack_data" }
+
+[tool.pytest.ini_options]
+# anyio (bundled with mcp) provides async test support via its pytest plugin.
+# Mark async tests to run on the asyncio backend.
+anyio_mode = "auto"

@@ -18,7 +18,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install cfn-lint
+      - run: pip install cfn-lint==1.63.0
       - run: cfn-lint templates/**/*.yaml
 
   test-service-catalog:
@@ -35,6 +35,22 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
-      - run: npm install -g aws-cdk
+      - run: npm install -g aws-cdk@2.1118.0
       - run: pip install -e ".[test]"
+      - run: python -m pytest tests/ -v
+
+  # Requires the mcp-server/ directory; keep this job out of any commit that
+  # doesn't include it. The suite uses moto and stubs, so it needs no AWS credentials.
+  test-mcp-server:
+    name: Test MCP server
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: mcp-server
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[dev]"
       - run: python -m pytest tests/ -v

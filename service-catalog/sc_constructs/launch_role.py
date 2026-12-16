@@ -7,13 +7,87 @@ One role per product for least-privilege. Always includes CloudFormationFullAcce
 plus whatever managed policies the product declares.
 """
 
+import copy
 from typing import Dict, List, Optional
 
-from aws_cdk import CfnOutput
+from aws_cdk import Aws, CfnOutput
 from aws_cdk import aws_iam as iam
 from constructs import Construct
 
 from utils.resource_naming import ServiceCatalogRoleNaming
+
+
+def _expand_account(value):
+    """Replace "{account}" with the deploy-time account ID in a nested condition block."""
+    if isinstance(value, str):
+        return value.replace("{account}", Aws.ACCOUNT_ID)
+    if isinstance(value, list):
+        return [_expand_account(v) for v in value]
+    if isinstance(value, dict):
+        return {k: _expand_account(v) for k, v in value.items()}
+    return value
+
+
+# Roles a launch role may pass: roles its product creates (Service Catalog stack names start
+# with "SC-") and the ParallelCluster provider and cluster roles.
+PASSABLE_ROLE_PATTERNS = ("SC-*", "parallelcluster/*", "ParallelClusterLambdaRole-*")
+
+
+# IAM actions that create or change a role's permissions. With a permissions boundary these
+# only succeed on roles that carry the boundary (iam:PermissionsBoundary condition).
+BOUNDED_ACTIONS = {
+    "iam:CreateRole",
+    "iam:PutRolePolicy",
+    "iam:DeleteRolePolicy",
+    "iam:AttachRolePolicy",
+    "iam:DetachRolePolicy",
+}
+
+
+def apply_permissions_boundary(custom_policy: List[Dict], boundary_name: str) -> List[Dict]:
+    """Require the boundary on role-changing statements and forbid removing it.
+
+    Statements that mix bounded and other actions are split, so only the bounded actions
+    gain the iam:PermissionsBoundary condition. "{account}" is expanded later.
+    """
+    boundary_arn = f"arn:aws:iam::{{account}}:policy/{boundary_name}"
+    out: List[Dict] = []
+    for stmt in custom_policy:
+        actions = list(stmt["actions"])
+        bounded = [a for a in actions if a in BOUNDED_ACTIONS]
+        if stmt.get("effect", "Allow") != "Allow" or not bounded:
+            out.append(stmt)
+            continue
+        others = [a for a in actions if a not in BOUNDED_ACTIONS]
+        if others:
+            out.append({**stmt, "actions": others})
+        conditions = copy.deepcopy(stmt.get("conditions") or {})
+        conditions.setdefault("StringEquals", {})["iam:PermissionsBoundary"] = [boundary_arn]
+        out.append({**stmt, "actions": bounded, "conditions": conditions})
+    out += [
+        {
+            "effect": "Deny",
+            "actions": ["iam:DeleteRolePermissionsBoundary"],
+            "resources": ["arn:aws:iam::{account}:role/*"],
+        },
+        {
+            "effect": "Deny",
+            "actions": ["iam:PutRolePermissionsBoundary"],
+            "resources": ["arn:aws:iam::{account}:role/*"],
+            "conditions": {"StringNotEquals": {"iam:PermissionsBoundary": [boundary_arn]}},
+        },
+        {
+            "effect": "Deny",
+            "actions": [
+                "iam:CreatePolicyVersion",
+                "iam:DeletePolicy",
+                "iam:DeletePolicyVersion",
+                "iam:SetDefaultPolicyVersion",
+            ],
+            "resources": [boundary_arn],
+        },
+    ]
+    return out
 
 
 class LaunchRoleConstruct(Construct):
@@ -28,6 +102,7 @@ class LaunchRoleConstruct(Construct):
         portfolio_name: str,
         managed_policy_names: Optional[List[str]] = None,
         custom_policy: Optional[List[Dict]] = None,
+        permissions_boundary: Optional[str] = None,
     ) -> None:
         super().__init__(scope, construct_id)
 
@@ -58,6 +133,21 @@ class LaunchRoleConstruct(Construct):
             ),
         }
 
+        # Managed policies such as AWSLambda_FullAccess grant iam:PassRole on "*". This explicit
+        # deny overrides them, so a launch role can only pass the product roles it creates.
+        inline_policies["PassRoleGuard"] = iam.PolicyDocument(
+            statements=[
+                iam.PolicyStatement(
+                    effect=iam.Effect.DENY,
+                    actions=["iam:PassRole"],
+                    not_resources=[f"arn:aws:iam::{Aws.ACCOUNT_ID}:role/{p}" for p in PASSABLE_ROLE_PATTERNS],
+                ),
+            ]
+        )
+
+        if permissions_boundary and custom_policy:
+            custom_policy = apply_permissions_boundary(custom_policy, permissions_boundary)
+
         # Custom inline policy statements from TOML
         if custom_policy:
             inline_policies["CustomPolicy"] = iam.PolicyDocument(
@@ -65,7 +155,10 @@ class LaunchRoleConstruct(Construct):
                     iam.PolicyStatement(
                         effect=iam.Effect.ALLOW if stmt.get("effect", "Allow") == "Allow" else iam.Effect.DENY,
                         actions=stmt["actions"],
-                        resources=stmt["resources"],
+                        # "{account}" expands to the account the role is created in, so the
+                        # same TOML works for the hub role and the spoke StackSet roles.
+                        resources=[r.replace("{account}", Aws.ACCOUNT_ID) for r in stmt["resources"]],
+                        conditions=_expand_account(stmt.get("conditions")) or None,
                     )
                     for stmt in custom_policy
                 ]

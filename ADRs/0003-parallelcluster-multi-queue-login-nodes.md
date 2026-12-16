@@ -83,7 +83,7 @@ Rejected. ParallelCluster cluster config is a single atomic resource — can't b
 Considered. Users could deploy the base cluster and add queues via CLI. This works but defeats the "one-click Service Catalog" goal and requires CLI knowledge. Better to parameterize upfront.
 
 ### 4. Full flexibility via JSON/YAML parameter for arbitrary queue configs
-Rejected. CloudFormation parameters don't support complex nested structures well. Would require a Lambda to parse and validate, adding fragility. The parameterized approach covers 90% of use cases with much less complexity.
+Rejected. CloudFormation parameters don't support complex nested structures well. Would require a Lambda to parse and validate, adding fragility. The parameterized approach covers the common cases we expect (a primary queue plus one optional GPU queue) with much less complexity.
 
 ## Consequences
 
@@ -109,3 +109,9 @@ Rejected. CloudFormation parameters don't support complex nested structures well
 1. Should DCV move entirely to login nodes when enabled, or remain on head node as well?
 2. Should we support more than one optional queue (e.g., GPU + high-mem), or is two queues (primary + GPU) sufficient for v1?
 3. For capacity blocks, should the template validate that the instance type matches the reservation, or let ParallelCluster handle the error?
+
+## Revision note (2026-11-13)
+
+Alternative 4 originally cited a percentage of use cases covered. It was a judgment call
+with no survey or usage data behind it, so it was reworded. The rejection stands on the
+complexity argument. Changed during the security review.

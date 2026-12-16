@@ -1,7 +1,7 @@
 # Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
 # SPDX-License-Identifier: Apache-2.0
 AWSTemplateFormatVersion: '2010-09-09'
-Description: 'S3 Research Bucket - Secure storage for research data with versioning, encryption, and intelligent tiering'
+Description: 'S3 Research Bucket - Secure storage for research data with encryption, intelligent tiering, and TLS-only access'
 
 Metadata:
   AWS::CloudFormation::Interface:
@@ -62,8 +62,11 @@ Resources:
     Type: AWS::S3::Bucket
     Properties:
       BucketName: !Sub '${BucketBaseName}-${AWS::AccountId}-${AWS::Region}'
-      VersioningConfiguration:
-        Status: Enabled
+      # ABAC makes the aws:ResourceTag/ManagedBy condition in
+      # examples/researcher-policy.json apply to this bucket, so researchers can write
+      # here and not to arbitrary buckets. S3 ignores bucket tags in IAM conditions
+      # unless ABAC is enabled.
+      AbacStatus: Enabled
       BucketEncryption:
         ServerSideEncryptionConfiguration:
           - ServerSideEncryptionByDefault:
@@ -73,6 +76,20 @@ Resources:
         BlockPublicPolicy: true
         IgnorePublicAcls: true
         RestrictPublicBuckets: true
+      # Uploads land in S3 Standard; this rule moves them into S3 Intelligent-Tiering, which
+      # IntelligentTieringConfigurations below needs before it can archive anything.
+      LifecycleConfiguration:
+        Rules:
+          - Id: MoveToIntelligentTiering
+            Status: Enabled
+            Transitions:
+              - StorageClass: INTELLIGENT_TIERING
+                TransitionInDays: 0
+      # Objects not read for 90 days move to Archive Access and after 180 days to Deep
+      # Archive Access. Archived objects must be restored before they can be read (3-5
+      # hours from Archive Access, up to 12 hours from Deep Archive Access, standard
+      # retrieval is free). S3 Files cannot read archived objects, so don't use this bucket
+      # as the backing bucket for s3-files.yaml unless you remove these tiers.
       IntelligentTieringConfigurations:
         - Id: EntireBucket
           Status: Enabled
@@ -112,7 +129,7 @@ Resources:
               - !Sub '${S3Bucket.Arn}/*'
             Condition:
               Bool:
-                'aws:SecureTransport': 'false'
+                'aws:SecureTransport': false
 
 Outputs:
   BucketName:

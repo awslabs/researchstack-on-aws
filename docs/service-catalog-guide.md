@@ -1,6 +1,6 @@
 # Service Catalog Deployment Guide
 
-Add governed, least-privilege deployment to ResearchStack across multiple AWS accounts. Service Catalog is an optional layer that IT admins deploy on top of the same CloudFormation templates used for direct deployments. It adds per-product IAM launch roles, automatic sharing to new accounts via StackSets, and standardized permissions — ensuring every researcher deployment follows security best practices without manual oversight.
+Add governed, least-privilege deployment to ResearchStack across multiple AWS accounts. Service Catalog is an optional layer that IT admins deploy on top of the same CloudFormation templates used for direct deployments. It adds per-product IAM launch roles, automatic sharing to new accounts via StackSets, and standardized permissions, so researcher deployments follow the same security configuration without per-deployment review.
 
 ResearchStack templates work without Service Catalog (via the console, CLI, or AI assistant). Service Catalog is recommended when your institution needs to enforce consistent permissions and cost-tagging across many accounts, or when you want researchers to deploy without needing CloudFormation or IAM knowledge themselves.
 
@@ -18,7 +18,7 @@ The Service Catalog layer adds governance on top of the same templates you can d
 
 **Products** — Each ResearchStack CloudFormation template wrapped for Service Catalog. Researchers see a product name, description, and a "Launch" button — they fill in parameters and get their resources. The product name and description are what researchers see when browsing within a portfolio.
 
-**Launch roles** — Per-product [IAM roles](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles.html) that Service Catalog assumes when creating resources on behalf of a researcher. Each product gets only the permissions it needs (e.g., the S3 product gets `AmazonS3FullAccess`, not admin access). Created in the hub account by CDK, then deployed to every spoke account via StackSets.
+**Launch roles** — Per-product [IAM roles](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles.html) that Service Catalog assumes when creating resources on behalf of a researcher. Each product gets only the permissions it needs (e.g., the S3 product gets `AmazonS3FullAccess`, not admin access). Created in the hub account by CDK, then deployed to every spoke account via StackSets. Every IAM role a product creates carries a [permissions boundary](https://docs.aws.amazon.com/IAM/latest/UserGuide/access_policies_boundaries.html) (`ResearchStackBoundary`), and launch roles can't create or change a role without it, so a product can't create a role with more access than the boundary allows. Set `permissions_boundary` in the portfolio TOML to change or disable it ([ADR 0025](../ADRs/0025-permissions-boundary.md)).
 
 **[StackSets](https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/what-is-cfnstacksets.html)** — CloudFormation's built-in mechanism for deploying the same template to multiple accounts. Here, they push launch roles into every account in the target OUs. When a new account is added to an OU, the launch role is deployed automatically.
 
@@ -43,7 +43,7 @@ You don't need to know CDK or Python to use this — just edit config files and 
 
 ### AWS Account Setup
 
-1. **[AWS Organizations](https://docs.aws.amazon.com/organizations/latest/userguide/orgs_getting-started.html) enabled** — Service Catalog OU sharing and StackSets both require Organizations.
+1. **[AWS Organizations](https://docs.aws.amazon.com/organizations/latest/userguide/orgs_getting-started.html) enabled** — Service Catalog OU sharing and StackSets both require Organizations. (To evaluate in one account without Organizations, see [Single-Account Mode](#single-account-mode-workshops-and-evaluation); prerequisites 2 and 3 then don't apply.)
 
 2. **A hub account registered as delegated administrator** — Pick one account (not the management account — the management account should be reserved for billing and Organizations administration, not workload deployment). Run these two commands from the **management account** using the [AWS CLI](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html) or [CloudShell](https://aws.amazon.com/cloudshell/) (available in the AWS console — no install needed):
    ```bash
@@ -63,7 +63,7 @@ You don't need to know CDK or Python to use this — just edit config files and 
 
 - **Python 3.11+** — [python.org](https://www.python.org/downloads/) or your system package manager
 - **Node.js 18+** — Required by the CDK CLI. [nodejs.org](https://nodejs.org/)
-- **AWS CDK CLI** — `npm install -g aws-cdk` (after Node.js is installed)
+- **AWS CDK CLI** — `npm install -g aws-cdk@2.1118.0` (after Node.js is installed; this is the CLI version ResearchStack is tested with)
 - **AWS CLI** — [Install guide](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html). Configure credentials for the hub account: `aws configure sso` for [IAM Identity Center](https://docs.aws.amazon.com/cli/latest/userguide/cli-configure-sso.html) (recommended) or `aws configure` for [access keys](https://docs.aws.amazon.com/cli/latest/userguide/cli-authentication-user.html).
 
 Verify:
@@ -104,6 +104,12 @@ Each TOML file defines one portfolio with its products. The example `research-co
 - Each product's `launch_role_policies` declares the AWS managed policies its launch role needs
 
 To create additional portfolios (e.g., separate catalogs for different departments), create a new TOML file in the same directory. For a complete field reference, see [Configuration Reference](#configuration-reference).
+
+### Single-Account Mode (Workshops and Evaluation)
+
+To try the governance layer without an Organization (a workshop or sandbox account, for example), deploy the hub and launch products from the same account. Leave `organization_id` empty and set both `available_ous` and every portfolio's `share_target_ous` to `[]`. CDK then skips OU sharing, the launch-role StackSets, and the org-wide bucket policy. Principals that match `access_principals` in that account launch products through the same per-product launch roles.
+
+This mode is for evaluation, not production. Researchers launching products in the hub account works against the account-per-lab model ([ADR 0023](../ADRs/0023-researcher-policy-tag-scoped-writes.md)). For production, share the portfolio to researcher OUs. See [ADR 0021](../ADRs/0021-sc-single-account-mode.md).
 
 ## Deployment
 
@@ -152,7 +158,7 @@ The sample config includes two principals:
 
 For production use, we recommend creating a custom "Researcher" permission set in IDC that combines SC end-user access with the additional permissions researchers need day-to-day (e.g., SSM Session Manager for connecting to instances, EC2 start/stop, S3 data access, SageMaker Studio, Cost Explorer for budget visibility). See [`examples/researcher-policy.json`](../examples/researcher-policy.json) for a ready-to-use policy you can attach to a custom IDC permission set. Once created, add its ARN pattern to `access_principals` in your portfolio TOML (e.g., `"arn:aws:iam:::role/aws-reserved/sso.amazonaws.com/AWSReservedSSO_Researcher*"`) and run `cdk deploy --all`. This avoids giving researchers full admin while still letting them be productive beyond just launching products. If you're not using IDC, create equivalent IAM roles in each spoke account and reference them here.
 
-Note: the simplest access control model is account-level isolation — one AWS account per lab or research group, with IDC permission sets granting access. Researchers get broad permissions within their account because everything in it belongs to their project. The account boundary is the access control. See the [main README](../README.md#cost-tracking-and-access-control) for more on this approach.
+Note: the simplest access control model is account-level isolation — one AWS account per lab or research group, with IDC permission sets granting access. Researchers get broad permissions within their account because everything in it belongs to their project. The account boundary is the primary access control, so don't use `researcher-policy.json` in accounts shared by multiple labs. Within the account, the policy lets researchers read any bucket but write only to buckets, and start, stop or connect to instances, tagged `ManagedBy=ResearchStack`. Enable S3 ABAC on older buckets so researchers can write to them: `aws s3api put-bucket-abac --bucket NAME --abac-status Status=Enabled` (see [ADR 0023](../ADRs/0023-researcher-policy-tag-scoped-writes.md)). See the [main README](../README.md#cost-tracking-and-access-control) for more on this approach.
 
 Then run `cdk deploy --all`. Service Catalog associates these patterns with the portfolio and — because `share_principals = true` — automatically grants access to matching roles in every spoke account.
 
@@ -249,9 +255,9 @@ Complete reference for every configurable field. Fields marked (required) must b
 |-------|------|----------|---------|-------------|
 | `deployment.hub_account` | String | Yes | — | 12-digit AWS account ID for the hub account |
 | `deployment.hub_region` | String | Yes | — | AWS region for deployment (e.g., `us-east-1`) |
-| `deployment.organization_id` | String | Yes | — | AWS Organization ID (format: `o-xxxxxxxxxx`). Used for S3 bucket org-wide read policy |
+| `deployment.organization_id` | String | Only for OU sharing | — | AWS Organization ID (format: `o-xxxxxxxxxx`). Used for S3 bucket org-wide read policy. Leave empty for [single-account mode](#single-account-mode-workshops-and-evaluation) |
 | `deployment.default_env_name` | String | No | `dev` | Environment name baked into resource names (e.g., `dev`, `staging`, `prod`) |
-| `available_ous` | List of strings | Yes | — | OU IDs that portfolios are allowed to share to. Format: `ou-xxxx-xxxxxxxx` |
+| `available_ous` | List of strings | Yes | — | OU IDs that portfolios are allowed to share to. Format: `ou-xxxx-xxxxxxxx`. Use `[]` for single-account mode; a non-empty list requires `organization_id` |
 | `tagging.required_tags` | Map | No | `{}` | Tags applied to the CDK-managed infrastructure stacks themselves (not to researcher-provisioned resources — those are tagged by the templates). Use for identifying SC infrastructure, e.g., `Project: ResearchStack`, `ManagedBy: ServiceCatalog`. |
 
 ### Portfolio Config Fields (`portfolios/*.toml`)

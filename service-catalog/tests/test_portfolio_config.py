@@ -195,3 +195,21 @@ class TestCustomPolicy:
         loader = PortfolioConfigLoader(valid_portfolio_dir)
         config = loader.load_portfolio_config("test-portfolio")
         assert config.products[0].custom_policy == []
+
+
+class TestPermissionsBoundaryConfig:
+
+    def test_boundary_name_is_validated(self, tmp_path, mock_framework_config):
+        from core.framework_config import FrameworkConfigError
+        from core.portfolio_config import PortfolioConfigLoader
+        (tmp_path / "bad.toml").write_text(
+            '[portfolio]\nname = "bad"\ndisplay_name = "Bad"\npermissions_boundary = "bad name!"\n', encoding="utf-8"
+        )
+        with pytest.raises(FrameworkConfigError):
+            PortfolioConfigLoader(tmp_path).load_portfolio_config("bad")
+
+    def test_boundary_defaults_to_disabled(self, valid_portfolio_dir, mock_framework_config):
+        from core.portfolio_config import PortfolioConfigLoader
+        config = PortfolioConfigLoader(valid_portfolio_dir).load_portfolio_config("test-portfolio")
+        assert config.permissions_boundary == ""
+        assert all(p.enforce_permissions_boundary for p in config.products)

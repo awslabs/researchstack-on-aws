@@ -1,0 +1,172 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "CeilingForResearchWorkloadServicesGrantsNothingByItself",
+      "Effect": "Allow",
+      "Action": [
+        "s3:*",
+        "s3files:*",
+        "elasticfilesystem:*",
+        "fsx:*",
+        "ec2:*",
+        "ec2messages:*",
+        "ssm:*",
+        "ssmmessages:*",
+        "autoscaling:*",
+        "elasticloadbalancing:*",
+        "logs:*",
+        "cloudwatch:*",
+        "events:*",
+        "sns:*",
+        "sqs:*",
+        "dynamodb:*",
+        "route53:*",
+        "lambda:*",
+        "cloudformation:*",
+        "imagebuilder:*",
+        "resource-groups:Get*",
+        "resource-groups:List*",
+        "secretsmanager:GetSecretValue",
+        "secretsmanager:DescribeSecret",
+        "kms:Decrypt",
+        "kms:Encrypt",
+        "kms:GenerateDataKey*",
+        "kms:DescribeKey",
+        "sagemaker:*",
+        "ecr:*",
+        "glue:*",
+        "athena:*",
+        "states:*",
+        "application-autoscaling:*",
+        "xray:PutTraceSegments",
+        "xray:PutTelemetryRecords",
+        "sts:GetCallerIdentity",
+        "iam:Get*",
+        "iam:List*",
+        "iam:SimulatePrincipalPolicy"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "AllowRoleChangesOnlyWithThisBoundary",
+      "Effect": "Allow",
+      "Action": [
+        "iam:CreateRole",
+        "iam:PutRolePolicy",
+        "iam:DeleteRolePolicy",
+        "iam:AttachRolePolicy",
+        "iam:DetachRolePolicy"
+      ],
+      "Resource": "arn:aws:iam::{account}:role/*",
+      "Condition": {
+        "StringEquals": {
+          "iam:PermissionsBoundary": "arn:aws:iam::{account}:policy/BOUNDARY_NAME"
+        }
+      }
+    },
+    {
+      "Sid": "AllowRoleHousekeeping",
+      "Effect": "Allow",
+      "Action": [
+        "iam:DeleteRole",
+        "iam:TagRole",
+        "iam:UntagRole",
+        "iam:CreateInstanceProfile",
+        "iam:DeleteInstanceProfile",
+        "iam:AddRoleToInstanceProfile",
+        "iam:RemoveRoleFromInstanceProfile",
+        "iam:TagInstanceProfile",
+        "iam:UntagInstanceProfile",
+        "iam:CreateServiceLinkedRole",
+        "iam:DeleteServiceLinkedRole",
+        "iam:GetServiceLinkedRoleDeletionStatus"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "AllowPassRoleOnlyToProductRoles",
+      "Effect": "Allow",
+      "Action": "iam:PassRole",
+      "Resource": [
+        "arn:aws:iam::{account}:role/SC-*",
+        "arn:aws:iam::{account}:role/parallelcluster/*",
+        "arn:aws:iam::{account}:role/ParallelClusterLambdaRole-*"
+      ],
+      "Condition": {
+        "StringEquals": {
+          "iam:PassedToService": [
+            "ec2.amazonaws.com",
+            "lambda.amazonaws.com",
+            "spotfleet.amazonaws.com",
+            "sagemaker.amazonaws.com"
+          ]
+        }
+      }
+    },
+    {
+      "Sid": "DenyPrivilegeEscalationAndAccountChanges",
+      "Effect": "Deny",
+      "Action": [
+        "iam:CreateUser",
+        "iam:CreateGroup",
+        "iam:CreateLoginProfile",
+        "iam:CreateAccessKey",
+        "iam:UpdateAccessKey",
+        "iam:CreatePolicy",
+        "iam:CreatePolicyVersion",
+        "iam:SetDefaultPolicyVersion",
+        "iam:DeletePolicy",
+        "iam:DeletePolicyVersion",
+        "iam:PutUserPolicy",
+        "iam:PutGroupPolicy",
+        "iam:AttachUserPolicy",
+        "iam:AttachGroupPolicy",
+        "iam:AddUserToGroup",
+        "iam:UpdateAssumeRolePolicy",
+        "iam:DeleteRolePermissionsBoundary",
+        "iam:PutRolePermissionsBoundary",
+        "iam:PutUserPermissionsBoundary",
+        "iam:DeleteUserPermissionsBoundary",
+        "iam:CreateOpenIDConnectProvider",
+        "iam:CreateSAMLProvider",
+        "iam:UploadSSHPublicKey",
+        "iam:UpdateAccountPasswordPolicy",
+        "organizations:*",
+        "account:*",
+        "billing:*",
+        "cloudtrail:Delete*",
+        "cloudtrail:Stop*",
+        "cloudtrail:Update*",
+        "cloudtrail:Put*",
+        "config:Delete*",
+        "config:Stop*",
+        "config:Put*",
+        "guardduty:Delete*",
+        "guardduty:Disassociate*",
+        "guardduty:Stop*",
+        "securityhub:Disable*",
+        "securityhub:Batch*"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "DenyAttachingPrivilegedManagedPolicies",
+      "Effect": "Deny",
+      "Action": [
+        "iam:AttachRolePolicy"
+      ],
+      "Resource": "*",
+      "Condition": {
+        "ArnLike": {
+          "iam:PolicyARN": [
+            "arn:aws:iam::aws:policy/AdministratorAccess",
+            "arn:aws:iam::aws:policy/IAMFullAccess",
+            "arn:aws:iam::aws:policy/PowerUserAccess",
+            "arn:aws:iam::aws:policy/AWSOrganizationsFullAccess"
+          ]
+        }
+      }
+    }
+  ]
+}

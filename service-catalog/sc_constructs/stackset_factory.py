@@ -18,6 +18,7 @@ from sc_constructs.launch_role_stackset_template import (
     LaunchRoleStacksetProps,
     LaunchRoleStacksetTemplate,
 )
+from sc_constructs.permissions_boundary_stackset_template import PermissionsBoundaryStacksetTemplate
 
 logger = logging.getLogger(__name__)
 
@@ -47,8 +48,53 @@ class StacksetFactory:
             temp_app, f"{stack_name}-template-synth", props=props
         )
         template = temp_app.synth().get_stack_by_name(template_stack.stack_name).template
-        template_body = json.dumps(template)
+        return self._deploy_stackset(
+            stack_name,
+            json.dumps(template),
+            template_stack.get_parameters(),
+            target_regions,
+            target_ou_ids,
+            target_accounts,
+            capabilities,
+        )
 
+    def create_permissions_boundary_stackset(
+        self,
+        stack_name: str,
+        boundary_name: str,
+        target_regions: List[str],
+        target_ou_ids: Optional[List[str]] = None,
+        target_accounts: Optional[List[str]] = None,
+    ) -> cfn.CfnStackSet:
+        """Deploy the permissions boundary policy to every target account."""
+        if not target_accounts and not target_ou_ids:
+            raise ValueError("Either target_accounts or target_ou_ids must be provided")
+
+        temp_app = App()
+        template_stack = PermissionsBoundaryStacksetTemplate(
+            temp_app, f"{stack_name}-template-synth", props={"permissions_boundary": boundary_name}
+        )
+        template = temp_app.synth().get_stack_by_name(template_stack.stack_name).template
+        return self._deploy_stackset(
+            stack_name,
+            json.dumps(template),
+            template_stack.get_parameters(),
+            target_regions,
+            target_ou_ids,
+            target_accounts,
+            ["CAPABILITY_NAMED_IAM"],
+        )
+
+    def _deploy_stackset(
+        self,
+        stack_name: str,
+        template_body: str,
+        parameters: Dict[str, str],
+        target_regions: List[str],
+        target_ou_ids: Optional[List[str]],
+        target_accounts: Optional[List[str]],
+        capabilities: Optional[List[str]],
+    ) -> cfn.CfnStackSet:
         # Configure deployment targets
         if target_ou_ids:
             logger.info("OU-based deployment for: %s", target_ou_ids)
@@ -68,8 +114,6 @@ class StacksetFactory:
             permission_model = "SELF_MANAGED"
             call_as = None
             auto_deployment = None
-
-        parameters = template_stack.get_parameters()
 
         stackset = cfn.CfnStackSet(
             self.scope,
@@ -91,6 +135,5 @@ class StacksetFactory:
                 )
             ],
         )
-
         self.stacksets[stack_name] = stackset
         return stackset

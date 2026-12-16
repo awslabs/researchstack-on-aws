@@ -7,18 +7,18 @@
 The easiest option is the [S3 console](https://console.aws.amazon.com/s3/) — drag-and-drop files up to 160 GB. For larger uploads (up to 50 TB per object), automation, or scripted pipelines, use the [AWS CLI](https://aws.amazon.com/cli/):
 ```bash
 # Upload a single file
-aws s3 cp my-dataset.csv s3://my-bucket-name/
+aws s3 cp my-dataset.csv s3://amzn-s3-demo-bucket/
 
 # Sync an entire directory (only uploads new/changed files)
-aws s3 sync ./my-data/ s3://my-bucket-name/my-data/
+aws s3 sync ./my-data/ s3://amzn-s3-demo-bucket/my-data/
 ```
 The CLI handles multipart uploads automatically for large files — no special setup needed.
 
 **How do I get data onto EFS or an EC2 instance?**
 
-The recommended path is S3 Files — set `SharedStorageBucketName` when you deploy an EC2 template and it creates an S3-backed filesystem mounted at `/mnt/s3files` (storage is opt-in, not automatic — see [Storage Options for EC2](../templates/README.md#storage-options-for-ec2)). Upload your data to the backing S3 bucket (via console or CLI) and it appears on the filesystem. For other approaches:
-- **Copy from S3 to EFS** (if using EFS via `EfsFileSystemId`): connect to your EC2 instance and run `aws s3 sync s3://my-bucket/ /mnt/efs/data/`
-- **Plain S3 + CLI** (if you set `S3BucketName` for access without a mount): `aws s3 sync s3://my-bucket/ /data/` on the instance
+The recommended path is S3 Files. Deploy the `s3-files.yaml` template first (it wraps an S3 Files filesystem around a new or existing bucket) and pass its `FileSystemId` output to the EC2 template's `S3FilesFileSystemId` parameter — it mounts at `/mnt/s3files` (storage is decoupled from compute — see [Storage Options for EC2](../templates/README.md#storage-options-for-ec2)). Upload your data to the backing S3 bucket (via console or CLI) and it appears on the filesystem. For other approaches:
+- **Copy from S3 to EFS** (if using EFS via `EfsFileSystemId`): connect to your EC2 instance and run `aws s3 sync s3://amzn-s3-demo-bucket/ /mnt/efs/data/`
+- **Plain S3 + CLI** (if you set `S3BucketName` for access without a mount): `aws s3 sync s3://amzn-s3-demo-bucket/ /data/` on the instance
 - **rsync/scp over SSH** directly to an EC2 instance (requires a key pair and allowed IP): `rsync -avz ./my-data/ ec2-user@<IP>:/home/ec2-user/data/`
 
 **What about very large datasets (multi-TB)?**
@@ -38,7 +38,7 @@ Most compute templates require a VPC and subnet. If your institution doesn't pro
 
 **What's the difference between deploying directly vs with Service Catalog?**
 
-Direct deployment means you deploy templates via the CloudFormation console, CLI, or AI assistant — simplest for single accounts and small teams. Service Catalog is an optional governance layer for multi-account institutions: IT admins publish templates as products with per-product launch roles, OU-level sharing, and standardized permissions — ensuring every deployment follows security best practices without manual oversight. Both use the same templates. See the [Service Catalog Guide](service-catalog-guide.md) if you need multi-account governance.
+Direct deployment means you deploy templates via the CloudFormation console, CLI, or AI assistant — simplest for single accounts and small teams. Service Catalog is an optional governance layer for multi-account institutions: IT admins publish templates as products with per-product launch roles, OU-level sharing, and standardized permissions, so deployments follow the same security configuration without per-deployment review. Both use the same templates. See the [Service Catalog Guide](service-catalog-guide.md) if you need multi-account governance.
 
 **Which template should I start with?**
 
@@ -60,7 +60,7 @@ SSM is more secure (no inbound ports, no key management, no public IP required) 
 
 **How do I transfer files to/from my instance?**
 
-- **S3 Files (recommended)**: set `SharedStorageBucketName` at deploy time to create an S3-backed filesystem at `/mnt/s3files`. Upload data to the backing S3 bucket and it appears on the mount; write files to the mount and they sync to S3. (Opt-in — see [Storage Options for EC2](../templates/README.md#storage-options-for-ec2).)
+- **S3 Files (recommended)**: deploy `s3-files.yaml` (it wraps a new or existing bucket) and pass its `FileSystemId` to the EC2 template's `S3FilesFileSystemId` parameter — mounts at `/mnt/s3files`. Upload data to the backing S3 bucket and it appears on the mount; write files to the mount and they sync to S3. (Storage is decoupled — see [Storage Options for EC2](../templates/README.md#storage-options-for-ec2).)
 - **S3 via CLI**: Grant the instance access to an existing S3 bucket (via the `S3BucketName` parameter) — no mount — then use `aws s3 cp` or `aws s3 sync` from the instance. Best for high-I/O jobs (sync to local EBS, compute, sync results back).
 - **EFS**: Mount shared storage (via the `EfsFileSystemId` parameter) — any instance that mounts the same EFS filesystem sees the same files with real-time consistency.
 - **SCP/SFTP**: Provide a key pair when deploying and use a public subnet — port 22 opens automatically when a key pair is set. Then use `scp` or `sftp` from your local machine. Without a key pair, port 22 stays closed.
@@ -99,7 +99,7 @@ Yes. All EC2 templates have a `CustomAmiId` parameter — provide your AMI ID (e
 
 **Can I use Spot Instances?**
 
-Yes. EC2 templates include a `PricingModel` parameter — set it to `spot` for up to 70% savings. The instance stops (not terminates) on interruption, preserving your data. There's also a dedicated Spot Fleet template (`ec2-spot-fleet.yaml`) that spreads across multiple instance types and AZs for better availability. ParallelCluster supports Spot natively — set `ComputePricingModel` to `SPOT`. See the [Cost Optimization Guide](cost-optimization-guide.md#compute-optimization) for Spot guidance.
+Yes. EC2 templates include a `PricingModel` parameter — set it to `spot` for discounts of up to 90% vs On-Demand ([Spot](https://aws.amazon.com/ec2/spot/)). The instance stops (not terminates) on interruption, preserving your data. There's also a dedicated Spot Fleet template (`ec2-spot-fleet.yaml`) that spreads across multiple instance types and AZs for better availability. ParallelCluster supports Spot natively — set `ComputePricingModel` to `SPOT`. See the [Cost Optimization Guide](cost-optimization-guide.md#compute-optimization) for Spot guidance.
 
 **What if I need an instance type that's not in the allowed pattern?**
 
@@ -109,7 +109,7 @@ The templates use regex patterns (e.g., `^m[0-9]+[a-z]*\.`) to allow any current
 
 Delete the CloudFormation stack — this removes all resources the template created. Via console: [CloudFormation](https://console.aws.amazon.com/cloudformation/) → select stack → Delete. Via CLI: `aws cloudformation delete-stack --stack-name STACK_NAME`. For Service Catalog products, go to **Provisioned products** → select → **Actions** → **Terminate**.
 
-Note: S3 buckets cannot be deleted if they contain data. If the stack deletion fails on an S3 bucket, empty it first with `aws s3 rm s3://BUCKET_NAME --recursive`, then retry the deletion. See the [Templates README](../templates/README.md#deleting-resources) for full instructions including versioned buckets.
+Note: S3 buckets cannot be deleted if they contain data. If the stack deletion fails on an S3 bucket, empty it first with `aws s3 rm s3://BUCKET_NAME --recursive`, then retry the deletion. See the [Templates README](../templates/README.md#deleting-resources) for full instructions.
 
 **What if a researcher leaves or I need to clean up an entire account?**
 

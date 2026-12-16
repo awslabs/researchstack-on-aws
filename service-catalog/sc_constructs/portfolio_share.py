@@ -94,6 +94,8 @@ class PortfolioShare(Construct):
             on_update=update_call,
             on_delete=delete_call,
             policy=AwsCustomResourcePolicy.from_statements([
+                # Scoped to the one portfolio this construct shares; all four
+                # actions take a Portfolio resource.
                 iam.PolicyStatement(
                     actions=[
                         "servicecatalog:CreatePortfolioShare",
@@ -101,7 +103,7 @@ class PortfolioShare(Construct):
                         "servicecatalog:DeletePortfolioShare",
                         "servicecatalog:DescribePortfolioShares",
                     ],
-                    resources=["*"],
+                    resources=[portfolio.portfolio_arn],
                 ),
                 iam.PolicyStatement(
                     actions=[

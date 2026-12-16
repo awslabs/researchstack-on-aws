@@ -81,10 +81,11 @@ where it's unmissable rather than pretending to check it:
 - **Keep CostCenter required** (status quo): rejected — imposes a
   management-account prerequisite and silent-failure risk on the most common,
   simplest use case.
-- **Check tag activation via `ce:ListCostAllocationTags` before deploying a
-  filtered budget:** rejected. Cost allocation tag state is a management-account
-  construct; a deployment running with a researcher's spoke-account credentials
-  would query the wrong account, risking a confidently-wrong "not activated"
-  signal — worse than no check. Doing it properly would require cross-account
-  payer access, contradicting the least-privilege design. Recorded here so it
-  isn't re-proposed.
+- **Have the MCP server check tag activation via `ce:ListCostAllocationTags`
+  before deploying a filtered budget:** rejected. Cost allocation tag state is a
+  management-account construct; the MCP server runs with the researcher's
+  spoke-account credentials and would query the wrong account, risking a
+  confidently-wrong "not activated" signal — worse than no check. Doing it
+  properly would require cross-account payer access, contradicting the
+  zero-credential-surface / least-privilege design (ADR 0008). Recorded here so
+  it isn't re-proposed.

@@ -13,12 +13,12 @@ Have questions about connecting, costs, data transfer, or security? See the [FAQ
 ## Available Templates
 
 ### Networking (`networking/`)
-- **research-vpc.yaml** — Reusable VPC with public/private subnets, NAT gateway, S3 gateway endpoint, and configurable AZs (spans 3 AZs by default, so scarce instance types like GPUs have more AZs to land in; set `AvailabilityZones=2` for a smaller footprint). Note: the NAT gateway has a base cost (~$32/mo) plus data processing charges — delete the stack when not in use to avoid idle costs.
+- **research-vpc.yaml** — Reusable VPC with public/private subnets, NAT gateway, S3 gateway endpoint, and configurable AZs (spans 3 AZs by default, so scarce instance types like GPUs have more AZs to land in; set `AvailabilityZones=2` for a smaller footprint). Note: a NAT gateway costs about $33/month at its hourly rate ($0.045/hr, us-east-1 list price) plus $0.045 per GB processed ([VPC pricing](https://aws.amazon.com/vpc/pricing/)) — delete the stack when not in use to avoid idle costs.
 
 ### Storage (`storage/`)
-- **s3-research-bucket.yaml** — Secure S3 bucket with versioning, encryption, intelligent tiering, and HTTPS-only policy
+- **s3-research-bucket.yaml** — Secure S3 bucket with encryption, Intelligent-Tiering, and HTTPS-only policy. Objects not read for 90 days move to archive tiers and must be restored before they can be read again (hours), so don't use this bucket behind `s3-files.yaml` unless you remove the archive tiers
 - **efs-shared-storage.yaml** — Network file system for shared access across multiple instances.
-- **s3-files.yaml** — Mount an S3 bucket as a POSIX filesystem via NFS. ~13x cheaper than EFS for storage, full read/write support. Auto-creates a bucket or uses an existing one.
+- **s3-files.yaml** — Mount an S3 bucket as a POSIX filesystem via NFS. Data stays in S3 at S3 storage rates, plus S3 Files charges for the active working set and data access ([S3 pricing](https://aws.amazon.com/s3/pricing/)). Full read/write support. Auto-creates a bucket or uses an existing one. A new bucket uses Intelligent-Tiering without archive tiers (S3 Files can't read archived objects) and is versioned, as S3 Files requires; old file versions are deleted 30 days after they're replaced, which bounds the extra storage cost. With an existing bucket, archived files can't be read through the mount until restored, and the bucket's own lifecycle rules apply.
 - **fsx-lustre.yaml** — High-throughput parallel filesystem for compute-intensive workloads. Optionally links to an S3 bucket so files appear automatically on the filesystem without manual copying — see [Data Repository Associations](https://docs.aws.amazon.com/fsx/latest/LustreGuide/fsx-data-repositories.html).
 
 ### Compute (`compute/`)
@@ -26,29 +26,29 @@ Have questions about connecting, costs, data transfer, or security? See the [FAQ
 - **ec2-compute-optimized.yaml** — C-series instances for compute-intensive tasks (simulations, batch processing, modeling)
 - **ec2-memory-optimized.yaml** — R-series instances for memory-intensive workloads (genomics, large datasets, in-memory DBs)
 - **ec2-accelerated-gpu.yaml** — GPU (G/P-series) instances for ML training and inference
-- **ec2-spot-fleet.yaml** — Cost-optimized Spot instances across multiple instance generations and AZs. Pick a family (general/compute/memory) and size — the fleet automatically selects the best available Spot pool. Up to 70% savings vs On-Demand.
+- **ec2-spot-fleet.yaml** — Cost-optimized Spot instances across multiple instance generations and AZs. Pick a family (general/compute/memory) and size — the fleet automatically selects the best available Spot pool. Discounts of up to 90% vs On-Demand ([Spot](https://aws.amazon.com/ec2/spot/)).
 - **parallelcluster-hpc.yaml** — Full HPC cluster with Slurm scheduler, shared storage, and optional DCV remote desktop. See the [ParallelCluster Guide](../docs/parallelcluster-guide.md) for deployment, job submission, and post-deploy customization (adding queues, multi-user, login nodes).
 
 All EC2 templates require a VPC and subnet — deploy the Research VPC template first if you don't have one. Storage is decoupled from compute: an EC2 instance is created with no shared storage unless you ask for it, so you choose the option that fits your workload (see [Storage Options for EC2](#storage-options-for-ec2) below). ParallelCluster auto-creates an EFS volume at `/shared` unless you provide an existing `EfsFileSystemId`. Instance types are constrained by family (e.g., M-series for general purpose) but not pinned to specific generations, so new instance types work automatically as AWS releases them.
 
 ### Storage Options for EC2
 
-Every EC2 template offers four ways to attach storage. All are optional and off by default — pick one (or none). **S3 Files is the recommended default** for most single-instance research workloads: it's ~13x cheaper than EFS and gives you a POSIX filesystem backed by S3.
+Storage is **decoupled from compute**: an EC2 template never creates a bucket or filesystem. You deploy a storage template first, then hand its ID to the EC2 template, which only *mounts or references* what already exists. This keeps storage lifecycle independent of the instance — you can delete and recreate the instance without touching your data. All three options are optional (an instance with none just has its EBS root volume).
 
-| Option | Parameter | Mount / access | When to use |
-|--------|-----------|----------------|-------------|
-| **S3 Files (new)** — *recommended* | `SharedStorageBucketName` | `/mnt/s3files` | Simplest path. Creates a new S3 Files filesystem + backing bucket in one step. Best for single-instance work. |
-| **S3 Files (existing)** | `S3FilesFileSystemId` | `/mnt/s3files` | Reuse an S3 Files filesystem you already deployed (via `s3-files.yaml`) — e.g. to share it across instances or keep data between runs. |
-| **EFS** | `EfsFileSystemId` | `/mnt/efs` | Multiple instances writing the same files concurrently, with real-time consistency. Deploy `efs-shared-storage.yaml` first. |
-| **Plain S3 (CLI access, no mount)** | `S3BucketName` | `aws s3 cp/sync` | Grants the instance read/write to an existing bucket. No mount — you move data explicitly. Good for high-I/O jobs where you sync to fast local EBS, compute, then sync results back. |
+| Option | EC2 parameter | Mount / access | How to get it |
+|--------|---------------|----------------|---------------|
+| **S3 Files** (POSIX mount over S3, data billed at S3 storage rates) | `S3FilesFileSystemId` | `/mnt/s3files` | Deploy `s3-files.yaml` first — it wraps an S3 Files filesystem around a **new or existing** bucket and outputs a `FileSystemId` (`fs-xxxx`). The default mounted-filesystem choice: a single instance, or multiple instances that mostly read or write to separate files. Supports 1–3 AZs. |
+| **EFS** (concurrent multi-writer) | `EfsFileSystemId` | `/mnt/efs` | Deploy `efs-shared-storage.yaml` first. Choose over S3 Files only when multiple instances write the **same** files concurrently and need real-time consistency. |
+| **Plain S3 (CLI, no mount)** | `S3BucketName` | `aws s3 cp/sync` | Any existing bucket (e.g. from `s3-research-bucket.yaml`). Grants CLI read/write; no mounted folder. Good for high-I/O jobs: sync to fast local EBS, compute, sync results back. |
 
-Notes:
-- **New S3 Files:** set `SharedStorageBucketName=my-project` → the template creates an S3 Files filesystem backed by a bucket named `my-project-{account}-{region}`, mounted at `/mnt/s3files`. Data written to the mount syncs to S3.
-- **Mounting an existing *plain* bucket:** there's no single parameter for this — S3 Files needs its own filesystem in front of the bucket. Deploy `s3-files.yaml` against the bucket first, then pass the resulting filesystem ID as `S3FilesFileSystemId`. If you only need to read/write the bucket from the CLI, use `S3BucketName` instead (no mount).
-- Leaving all four blank (the default) gives you an instance with only its EBS root volume — fine for quick experiments or when you'll attach storage later.
+Recipe — **mount your existing plain S3 bucket** at `/mnt/s3files`:
+1. Deploy `s3-files.yaml` with `ExistingS3BucketName=<your-bucket>` → note the `FileSystemId` output.
+2. Deploy the EC2 template with `S3FilesFileSystemId=<fs-xxxx>`.
+
+(If you only need CLI access to that bucket, skip step 1 and just set `S3BucketName` — no mount.)
 
 ### Machine Learning (`ml/`)
-- **sagemaker-studio.yaml** — Managed Jupyter environment with GPU support. Configured for [IAM Identity Center](https://aws.amazon.com/iam/identity-center/) (IDC) authentication — requires IDC to be enabled in your account. After deployment, [assign users or IDC groups to the domain](https://docs.aws.amazon.com/sagemaker/latest/dg/domain-user-profile-add-remove.html).
+- **sagemaker-studio.yaml** — Managed Jupyter environment with GPU support. Configured for [IAM Identity Center](https://aws.amazon.com/iam/identity-center/) (IDC) authentication — requires IDC to be enabled in your account. After deployment, [assign users or IDC groups to the domain](https://docs.aws.amazon.com/sagemaker/latest/dg/domain-user-profile-add-remove.html). Deleting the stack keeps the domain's home directory EFS; see [Deleting Resources](#deleting-resources).
 
 ### Governance (`governance/`)
 - **budget-alert.yaml** — Monthly budget tracking by CostCenter tag with email alerts at 50%, 80%, and 100% thresholds. Optionally scoped to a specific project. Requires cost allocation tags to be activated first — see the [Cost Optimization Guide](../docs/cost-optimization-guide.md).
@@ -82,7 +82,7 @@ All four EC2 templates (general-purpose, compute-optimized, memory-optimized, GP
 | Owner | (blank) | PI or researcher email — helps FinOps trace resources to a person |
 | InstanceName | `{ProjectName}-instance` | When running multiple instances for the same project |
 | InstanceType | Varies by template | Scale up/down based on workload. See [Choosing an Instance Type](#choosing-an-instance-type). |
-| PricingModel | on-demand | Set to `spot` for up to 70% savings. Instance can be interrupted — use for batch jobs, not interactive work. Note: unlike the Spot Fleet template, this requests a single specific instance type in one AZ, so Spot capacity may be unavailable. If launch fails, try the Spot Fleet template or switch to on-demand. |
+| PricingModel | on-demand | Set to `spot` for discounts of up to 90% vs On-Demand ([Spot](https://aws.amazon.com/ec2/spot/)). Instance can be interrupted — use for batch jobs, not interactive work. Note: unlike the Spot Fleet template, this requests a single specific instance type in one AZ, so Spot capacity may be unavailable. If launch fails, try the Spot Fleet template or switch to on-demand. |
 | OperatingSystem | Amazon Linux 2023 | Ubuntu 24.04 if your software requires it |
 | AMI | Latest AL2023 x86_64 | Match to your OS + architecture (arm64 for Graviton) |
 | CustomAmiId | (blank) | Provide a custom AMI ID (e.g., `ami-xxx`) to override the OS/AMI selection. Use for golden AMIs with pre-installed software. |
@@ -114,7 +114,7 @@ Not sure which instance size to pick? Each EC2 template constrains you to the ri
 
 When in doubt, start small (e.g., `m7i.xlarge`) and scale up. You can always stop the instance, change the type, and restart.
 
-For Graviton (arm64) instances (e.g., `m7g`, `c7g`, `r7g`), select the arm64 AMI variant from the dropdown — typically ~20% better price-performance than x86.
+For Graviton (arm64) instances (e.g., `m7g`, `c7g`, `r7g`), select the arm64 AMI variant from the dropdown — AWS cites up to 40% better price performance than comparable x86 instances ([Graviton](https://aws.amazon.com/ec2/graviton/)); results vary by workload.
 
 ### Available Operating Systems
 
@@ -158,31 +158,30 @@ The console provides dropdowns for VPCs, subnets, and instance types — easiest
 3. Fill in parameters (at minimum: ProjectName, CostCenter, VPC, subnet)
 4. Create stack
 
-### Via CLI (repeatable deployments)
+### Via AWS CLI
 
-Use the deploy helper with a [parameter file](../params/README.md):
+Use the standard [`aws cloudformation deploy`](https://docs.aws.amazon.com/cli/latest/reference/cloudformation/deploy/) command. Most templates create IAM roles, so include the IAM capabilities. ParallelCluster also needs `CAPABILITY_AUTO_EXPAND`.
 
 ```bash
-# Copy a config and fill in your values
-cp params/compute-ec2.json params/my-project.json
-
-# Preview
-./deploy.sh --config params/my-project.json --dry-run
-
-# Deploy
-./deploy.sh --config params/my-project.json
+aws cloudformation deploy \
+  --template-file templates/storage/s3-research-bucket.yaml \
+  --stack-name my-research-bucket \
+  --parameter-overrides ProjectName=my-project CostCenter=grant-12345 \
+  --capabilities CAPABILITY_IAM CAPABILITY_NAMED_IAM
 ```
 
-See [params/README.md](../params/README.md) for all available configs and commands to find your VPC/subnet IDs.
-
 ### Via Service Catalog (optional governance layer)
-For institutions managing multiple accounts that need standardized IAM permissions and automated sharing. Service Catalog wraps these same templates with per-product launch roles and OU-level access — ensuring security compliance without per-deployment oversight. Not required to use these templates. See the [Service Catalog Guide](../docs/service-catalog-guide.md).
+For institutions managing multiple accounts that need standardized IAM permissions and automated sharing. Service Catalog wraps these same templates with per-product launch roles and OU-level access, so admins set permissions once instead of reviewing each deployment. Not required to use these templates. See the [Service Catalog Guide](../docs/service-catalog-guide.md).
 
 ## Deleting Resources
 
 Deleting a CloudFormation stack removes all resources the template created. Via console: [CloudFormation](https://console.aws.amazon.com/cloudformation/) → select stack → Delete. Via CLI: `aws cloudformation delete-stack --stack-name STACK_NAME`. For Service Catalog: Provisioned products → select → Actions → Terminate.
 
-S3 buckets with data cannot be deleted by CloudFormation — the stack deletion will fail on the bucket to prevent accidental data deletion. [Empty the bucket](https://docs.aws.amazon.com/AmazonS3/latest/userguide/empty-bucket.html) first (including [deleting all object versions](https://docs.aws.amazon.com/AmazonS3/latest/userguide/DeletingObjectVersions.html) since all ResearchStack buckets have versioning enabled), then retry the deletion. Delete stacks in reverse order — compute/storage before the VPC.
+S3 buckets with data cannot be deleted by CloudFormation — the stack deletion will fail on the bucket to prevent accidental data deletion. [Empty the bucket](https://docs.aws.amazon.com/AmazonS3/latest/userguide/empty-bucket.html) first, then retry the deletion. Delete stacks in reverse order — compute/storage before the VPC.
+
+Note on `s3-files.yaml`: its backing bucket is versioned (S3 Files requires this), so emptying it means [deleting all object versions and delete markers](https://docs.aws.amazon.com/AmazonS3/latest/userguide/DeletingObjectVersions.html), not just current objects — the console "Empty" button does this. All other ResearchStack buckets are non-versioned, so a plain `aws s3 rm s3://BUCKET --recursive` suffices for those.
+
+Note on `sagemaker-studio.yaml`: Deleting the SageMaker Studio stack keeps the domain's home directory storage: SageMaker retains the domain's EFS file system (the `ManagedEfsId` output) and its two NFS security groups by default, and CloudFormation has no setting to change that. It keeps researchers' notebooks and files, but it keeps billing at EFS rates, and it stops the VPC from being deleted while its mount targets remain. Copy anything you need, then delete it: delete its mount targets and then the file system (EFS console or `aws efs delete-mount-target` and `aws efs delete-file-system`), then in the VPC console delete the security groups named `security-group-for-inbound-nfs-<domain-id>` and `security-group-for-outbound-nfs-<domain-id>`.
 
 ## Contributing
 

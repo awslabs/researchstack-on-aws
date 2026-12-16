@@ -48,6 +48,24 @@ class TestFrameworkConfigLoading:
         assert config.deployment.default_env_name == "dev"
 
 
+class TestSingleAccountMode:
+    """When organization_id is omitted, the config loads for a single-account deployment."""
+
+    @pytest.mark.parametrize("org_line", ["", '  organization_id: ""\n'])
+    def test_no_org_id_and_no_ous_loads(self, tmp_path, org_line):
+        cfg = tmp_path / "config.yaml"
+        cfg.write_text(
+            "deployment:\n"
+            '  hub_account: "123456789012"\n'
+            '  hub_region: "us-east-1"\n'
+            f"{org_line}"
+            "available_ous: []\n"
+        )
+        config = FrameworkConfigLoader(cfg).load_config()
+        assert config.deployment.organization_id == ""
+        assert config.available_ous == []
+
+
 class TestFrameworkConfigValidation:
     """Test that invalid configs raise FrameworkConfigError with helpful messages."""
 
@@ -114,6 +132,20 @@ class TestFrameworkConfigValidation:
         )
         loader = FrameworkConfigLoader(cfg)
         with pytest.raises(FrameworkConfigError, match="Invalid OU ID"):
+            loader.load_config()
+
+    def test_ous_without_org_id_raises(self, tmp_path):
+        """OU sharing needs an Organization, so OUs without organization_id fail."""
+        cfg = tmp_path / "config.yaml"
+        cfg.write_text(
+            "deployment:\n"
+            '  hub_account: "123456789012"\n'
+            '  hub_region: "us-east-1"\n'
+            "available_ous:\n"
+            '  - "ou-abcd-12345678"\n'
+        )
+        loader = FrameworkConfigLoader(cfg)
+        with pytest.raises(FrameworkConfigError, match="organization_id is empty"):
             loader.load_config()
 
     def test_empty_file_uses_defaults(self, tmp_path):

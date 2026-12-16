@@ -91,7 +91,12 @@ Parameters:
     AllowedPattern: '^$|^fs-[0-9a-f]{8,}$'
     ConstraintDescription: 'Must be a valid EFS filesystem ID (fs-xxxx) or blank'
 
+  PermissionsBoundaryName:
+    Type: String
+    Default: ''  # permissions-boundary-default
+    Description: 'IAM permissions boundary policy in this account to attach to the roles this template creates. Leave as is; your administrator sets it.'
 Conditions:
+  HasPermissionsBoundary: !Not [!Equals [!Ref PermissionsBoundaryName, '']]
   CreateNewBucket: !Equals [!Ref ExistingS3BucketName, '']
   HasCustomEfs: !Not [!Equals [!Ref ExistingEfsFileSystemId, '']]
   HasOwner: !Not [!Equals [!Ref Owner, '']]
@@ -102,6 +107,11 @@ Resources:
     Condition: CreateNewBucket
     Properties:
       BucketName: !Sub 'sagemaker-${DomainName}-${AWS::AccountId}-${AWS::Region}'
+      # ABAC makes the aws:ResourceTag/ManagedBy condition in
+      # examples/researcher-policy.json apply to this bucket, so researchers can write
+      # here and not to arbitrary buckets. S3 ignores bucket tags in IAM conditions
+      # unless ABAC is enabled.
+      AbacStatus: Enabled
       BucketEncryption:
         ServerSideEncryptionConfiguration:
           - ServerSideEncryptionByDefault:
@@ -111,8 +121,19 @@ Resources:
         BlockPublicPolicy: true
         IgnorePublicAcls: true
         RestrictPublicBuckets: true
-      VersioningConfiguration:
-        Status: Enabled
+      # Uploads land in S3 Standard; this rule moves them into S3 Intelligent-Tiering, which
+      # IntelligentTieringConfigurations below needs before it can archive anything.
+      LifecycleConfiguration:
+        Rules:
+          - Id: MoveToIntelligentTiering
+            Status: Enabled
+            Transitions:
+              - StorageClass: INTELLIGENT_TIERING
+                TransitionInDays: 0
+      # Objects not read for 90 days move to Archive Access and after 180 days to Deep
+      # Archive Access. Archived objects must be restored before they can be read (3-5
+      # hours from Archive Access, up to 12 hours from Deep Archive Access, standard
+      # retrieval is free).
       IntelligentTieringConfigurations:
         - Id: EntireBucket
           Status: Enabled
@@ -153,12 +174,12 @@ Resources:
               - !Sub '${ResearchDataBucket.Arn}/*'
             Condition:
               Bool:
-                'aws:SecureTransport': 'false'
+                'aws:SecureTransport': false
 
   SageMakerExecutionRole:
     Type: AWS::IAM::Role
     Properties:
-      RoleName: !Sub '${DomainName}-studio-role'
+      PermissionsBoundary: !If [HasPermissionsBoundary, !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/${PermissionsBoundaryName}', !Ref 'AWS::NoValue']
       AssumeRolePolicyDocument:
         Version: '2012-10-17'
         Statement:
@@ -314,5 +335,5 @@ Outputs:
       - !Ref ExistingS3BucketName
 
   ManagedEfsId:
-    Description: 'EFS filesystem ID managed by SageMaker Studio (for home directories)'
+    Description: 'EFS filesystem ID managed by SageMaker Studio (for home directories). It is kept when this stack is deleted; delete it yourself once you have copied what you need.'
     Value: !GetAtt SageMakerStudioDomain.HomeEfsFileSystemId
