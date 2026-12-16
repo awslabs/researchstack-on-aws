@@ -41,7 +41,7 @@ Deploy via the CloudFormation console, CLI, or Service Catalog.
 
 | Parameter | What to enter |
 |-----------|---------------|
-| AllowedIps | CIDR block for SSH (port 22) and DCV (port 8443) access (e.g., `203.0.113.0/24`). Use `0.0.0.0/0` to allow from anywhere. Required when a key pair is provided or DCV is enabled. |
+| AllowedIps | CIDR block for SSH (port 22) and DCV (port 8443) access (e.g., your IP as `203.0.113.10/32`, found at https://checkip.amazonaws.com, or your campus range). Prefix must be `/8` or narrower; open ranges like `0.0.0.0/0` are rejected. Required when a key pair is provided or DCV is enabled. |
 | DCVPassword | Password for the DCV desktop login. Min 8 characters. You can change it later by connecting to the head node and running `sudo passwd ec2-user` (or `sudo passwd ubuntu` on Ubuntu). |
 
 **Optional configuration — safe to leave as defaults:**
@@ -52,7 +52,7 @@ Deploy via the CloudFormation console, CLI, or Service Catalog.
 | OperatingSystem | alinux2023 | Ubuntu 22.04/24.04 if your software requires it |
 | HeadNodeInstanceType | m7i.2xlarge | Larger if running DCV with heavy GUI apps, smaller (e.g., m7i.large) if CLI-only |
 | ComputeInstanceType | c7i.8xlarge | Match to your workload: R-series for memory, G-series for GPU, Hpc-series for tightly-coupled MPI. See the [EC2 Instance Type Explorer](https://aws.amazon.com/ec2/instance-explorer/) for family overviews, or [Vantage](https://instances.vantage.sh/?id=421e512ec7fc071920ffc00ca2bc7141ef1c98aa) to compare specs and pricing side-by-side. |
-| ComputePricingModel | ONDEMAND | [SPOT](https://aws.amazon.com/ec2/spot/) for up to ~70% savings — uses spare EC2 capacity at a discount but instances can be interrupted with 2 min notice. Use On-Demand for critical workloads. |
+| ComputePricingModel | ONDEMAND | [SPOT](https://aws.amazon.com/ec2/spot/) for discounts of up to 90% vs On-Demand — uses spare EC2 capacity at a discount but instances can be interrupted with 2 min notice. Use On-Demand for critical workloads. |
 | MaxComputeNodes | 10 | Increase or decrease as needed |
 | CapacityBlockId | (blank) | Required if using P-series GPU instances (p4/p5/p6) — [obtain a Capacity Block reservation](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/capacity-blocks-purchase.html) in the EC2 console first |
 | EfsFileSystemId | (blank) | Provide an existing EFS ID to persist data across cluster lifecycles. Otherwise, an EFS volume is auto-created |
@@ -126,8 +126,9 @@ For changes beyond what the template exposes — adding queues, AD integration, 
 Install the CLI:
 
 ```bash
-pip install aws-parallelcluster
+pip install aws-parallelcluster==3.15.0
 ```
+3.15.0 is the ParallelCluster version this template deploys.
 
 Export your cluster's current config:
 
@@ -203,8 +204,8 @@ You need an AD endpoint reachable from the cluster VPC. Two options:
 
 | Option | Best for | Cost | Requires |
 |--------|----------|------|----------|
-| [AWS Managed Microsoft AD](https://docs.aws.amazon.com/directoryservice/latest/admin-guide/directory_microsoft_ad.html) | Institutions without existing AD, or wanting to replicate on-prem AD to AWS for high availability | ~$86/month (Standard, 2 DCs). See [pricing](https://aws.amazon.com/directoryservice/pricing/). | Nothing other than a VPC — fully managed, multi-AZ, runs in your VPC |
-| [AD Connector](https://docs.aws.amazon.com/directoryservice/latest/admin-guide/directory_ad_connector.html) | Institutions with existing on-prem AD wanting to proxy requests to AWS without replicating the directory (availability depends on your on-prem AD and network link) | ~$36/month (Small). See [pricing](https://aws.amazon.com/directoryservice/other-directories-pricing/). | VPN or Direct Connect to campus network |
+| [AWS Managed Microsoft AD](https://docs.aws.amazon.com/directoryservice/latest/admin-guide/directory_microsoft_ad.html) | Institutions without existing AD, or wanting to replicate on-prem AD to AWS for high availability | ~$88/month in us-east-1 (Standard edition: 2 domain controllers at $0.06/hr each). See [pricing](https://aws.amazon.com/directoryservice/pricing/). | Nothing other than a VPC — fully managed, multi-AZ, runs in your VPC |
+| [AD Connector](https://docs.aws.amazon.com/directoryservice/latest/admin-guide/directory_ad_connector.html) | Institutions with existing on-prem AD wanting to proxy requests to AWS without replicating the directory (availability depends on your on-prem AD and network link) | ~$37/month in us-east-1 (Small: $0.05/hr). See [pricing](https://aws.amazon.com/directoryservice/other-directories-pricing/). | VPN or Direct Connect to campus network |
 
 For most research institutions, **AWS Managed Microsoft AD** is the simpler path — no VPN dependency, works standalone, and can also serve as the identity source for [IAM Identity Center](https://docs.aws.amazon.com/singlesignon/latest/userguide/what-is.html) (giving researchers SSO to the AWS console). See the [ParallelCluster multi-user tutorial](https://docs.aws.amazon.com/parallelcluster/latest/ug/tutorials_05_multi-user-ad.html) for a full walkthrough.
 
@@ -212,10 +213,10 @@ Once AD is set up, add a `DirectoryService` section to your cluster config:
 
 ```yaml
 DirectoryService:
-  DomainName: dc=university,dc=edu
-  DomainAddr: ldaps://ad.university.edu
+  DomainName: dc=example,dc=com
+  DomainAddr: ldaps://ad.example.com
   PasswordSecretArn: arn:aws:secretsmanager:REGION:ACCOUNT:secret:ad-bind-password
-  DomainReadOnlyUser: cn=ReadOnly,ou=Users,dc=university,dc=edu
+  DomainReadOnlyUser: cn=ReadOnly,ou=Users,dc=example,dc=com
   GenerateSshKeysForUsers: true
 ```
 
@@ -299,10 +300,10 @@ LoginNodes:
           - subnet-xxxxxxxx
       Dcv:
         Enabled: true
-        AllowedIps: 0.0.0.0/0  # restrict to your office CIDR for security
+        AllowedIps: 203.0.113.10/32  # your IP or campus range; /0 to /7 are rejected
       Iam:
         AdditionalIamPolicies:
-          - Policy: arn:aws:iam::aws:policy/SecretsManagerReadWrite
+          - Policy: DCV_SECRETS_POLICY_ARN  # read access to the DCV password secret only
       CustomActions:
         OnNodeConfigured:
           Script: s3://BOOTSTRAP_BUCKET/bootstrap.sh  # same bucket from template outputs
@@ -311,7 +312,7 @@ LoginNodes:
             - 'SECRET_ARN'  # from Secrets Manager console
 ```
 
-Find `BOOTSTRAP_BUCKET` and `SECRET_ARN` in the CloudFormation stack **Outputs** tab (`BootstrapBucketName` and `DCVPasswordSecretArn`).
+Find `BOOTSTRAP_BUCKET`, `SECRET_ARN` and `DCV_SECRETS_POLICY_ARN` in the CloudFormation stack **Outputs** tab (`BootstrapBucketName`, `DCVPasswordSecretArn` and `DCVSecretsPolicyArn`). The policy is the same one the head node uses, so login nodes can read the DCV password and nothing else in Secrets Manager.
 
 ## Cost Management
 
@@ -337,15 +338,15 @@ Compute nodes only run when jobs are queued. They terminate automatically after 
 
 ### Spot Instances
 
-Set `ComputePricingModel` to `SPOT` for up to 70% savings on compute nodes. Slurm automatically requeues interrupted jobs. Good for fault-tolerant batch workloads, not for long-running interactive sessions. See [Spot pricing](https://aws.amazon.com/ec2/spot/pricing/).
+Set `ComputePricingModel` to `SPOT` for discounts of up to 90% vs On-Demand on compute nodes. Slurm automatically requeues interrupted jobs. Good for fault-tolerant batch workloads, not for long-running interactive sessions. See [Spot pricing](https://aws.amazon.com/ec2/spot/pricing/).
 
 ### EFS Costs
 
-If the template creates a new EFS (no `EfsFileSystemId` provided), it's billed at ~$0.30/GB/month for data stored, with bursting throughput. An empty EFS costs nothing. Data is deleted when the cluster is deleted. For persistent data, use an existing EFS or S3. See [EFS pricing](https://aws.amazon.com/efs/pricing/).
+If the template creates a new EFS (no `EfsFileSystemId` provided), it's billed at $0.30/GB-month for data stored (EFS Standard, us-east-1), with bursting throughput. An empty EFS costs nothing. Data is deleted when the cluster is deleted. For persistent data, use an existing EFS or S3. See [EFS pricing](https://aws.amazon.com/efs/pricing/).
 
 ### Cluster Overhead
 
-ParallelCluster creates supporting resources (CloudWatch dashboard, Route 53 hosted zone, DynamoDB table, Lambda functions, S3 bucket for bootstrap scripts) that cost roughly $4-5/month regardless of usage. These are managed by ParallelCluster and cleaned up when the cluster is deleted.
+ParallelCluster creates supporting resources (CloudWatch dashboard, Route 53 hosted zone, DynamoDB table, Lambda functions, S3 bucket for bootstrap scripts) that cost a few dollars a month regardless of usage (our estimate for us-east-1; it varies with how much the cluster logs). These are managed by ParallelCluster and cleaned up when the cluster is deleted.
 
 ## Monitoring
 

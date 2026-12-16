@@ -43,3 +43,6 @@ htmlcov/
 # ASH scan artifacts
 ash-scan-*
 pcluster-ash-scan
+
+# MCP server: build-time data bundle (regenerated from repo root on each wheel build — ADR 0009)
+mcp-server/researchstack_data/

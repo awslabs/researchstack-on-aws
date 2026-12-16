@@ -28,6 +28,22 @@ def assets_template():
     return Template.from_stack(stack)
 
 
+class TestSingleAccountAssetsStack:
+    """Without an organization_id, the bucket has no org-wide read grant."""
+
+    def test_no_org_principal_without_org_id(self):
+        app = App()
+        stack = AssetsStack(
+            app, "TestAssetsSingle",
+            organization_id="",
+            env=Environment(account="123456789012", region="us-east-1"),
+        )
+        policy_json = str(Template.from_stack(stack).find_resources("AWS::S3::BucketPolicy"))
+        assert "aws:PrincipalOrgID" not in policy_json
+        # The SSL-enforcement deny statement is still present
+        assert "aws:SecureTransport" in policy_json
+
+
 class TestAssetsStack:
 
     def test_creates_s3_bucket(self, assets_template):

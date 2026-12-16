@@ -3,7 +3,7 @@ status: accepted
 date: 2026-07-24
 subsystem: templates/networking, templates/compute, docs
 supersedes:
-related: [0010-ec2-storage-decoupled-opt-in]
+related: [0008-genai-mcp-server, 0009-mcp-server-data-bundling]
 ---
 
 # 0012 - Research VPC Defaults to 3 Availability Zones
@@ -26,13 +26,13 @@ your requested Availability Zone"), case (b) as `InsufficientInstanceCapacity`
 (ICE). A 2-AZ VPC that happens to align with neither an offering AZ nor a
 currently-stocked AZ leaves the caller with nowhere to land.
 
-This produced a real failure mode, observed during deployment testing: a
-`g7e.2xlarge` deploy failed in `us-east-1a`, and AWS's own error message pointed
-to another AZ as having capacity — but the 2-AZ VPC had **no subnet there**
-(index 2 was never created). Recovery required manually adding a subnet or
-redeploying the VPC with `AvailabilityZones=3`. This is the same class of "the
-default quietly sets the user up to fail" problem addressed for storage in
-ADR 0010.
+This produced a real failure mode, observed during MCP-driven deployment
+testing: a `g7e.2xlarge` deploy failed in `us-east-1a`, and AWS's own error
+message pointed to another AZ as having capacity — but the 2-AZ VPC had **no
+subnet there** (index 2 was never created). Recovery required manually adding a
+subnet or redeploying the VPC with `AvailabilityZones=3`. This is the same class
+of "the default quietly sets the user up to fail" problem addressed for storage
+in ADR 0010.
 
 **Scope of what this decision fixes — and what it does not.** Having subnets in
 all of a region's AZs only helps when *some* AZ can serve the request. It
@@ -48,7 +48,7 @@ On-Demand Capacity Reservation / EC2 Capacity Block, a different instance
 family, or a different region. Those remain the caller's decision and are out of
 scope for this VPC-default change.
 
-Two facts made a wider default cheap and safe:
+Two facts reframed the decision:
 
 1. **A third AZ is free until used.** The additional resources are two subnets,
    two route-table associations, and two outputs — all free. Critically, the
@@ -79,8 +79,8 @@ Two facts made a wider default cheap and safe:
   more work (stripping the `Create3AZs` condition from ~7 resources/outputs) for
   a strictly less flexible result.
 
-Supporting doc/verbiage changes (so the rationale is visible where users read
-parameter descriptions):
+Supporting doc/verbiage changes (the channels an AI assistant and user actually
+read):
 
 - `research-vpc.yaml` `AvailabilityZones` description explains the capacity
   rationale and the opt-down path.
@@ -88,6 +88,13 @@ parameter descriptions):
   decision point: the instance lands in the subnet's AZ; on ICE, try a subnet
   in a different AZ; the Research VPC spans 3 AZs by default.
 - `templates/README.md` networking entry notes the 3-AZ default and why.
+
+**No MCP server code changed.** Per ADR 0009, the MCP server derives all
+template metadata (parameters, defaults, descriptions) from the template files
+at runtime — the template is the single source of truth. Changing the default
+and descriptions in the template automatically flows through
+`get_template_details`; hardcoding anything in MCP code would introduce drift
+and is explicitly avoided.
 
 ## Consequences
 
@@ -109,7 +116,8 @@ parameter descriptions):
   internet incurs cross-AZ NAT data-processing charges. Minor for the research
   workloads targeted; not a true multi-AZ-HA egress design (out of scope).
 - Changing the default does not alter already-deployed 2-AZ VPCs; those would
-  need a redeploy or a manually added subnet.
+  need a redeploy or a manually added subnet. No migration messaging was added
+  because the MCP server has no external users yet.
 
 ## Alternatives Considered
 
@@ -123,12 +131,14 @@ parameter descriptions):
   and removes a legitimate escape hatch (constrained CIDR, minimal footprint),
   with no concrete requirement to forbid 2-AZ VPCs.
 
-- **Capacity-aware ICE retry at deploy time** (auto-try another subnet on
-  `InsufficientInstanceCapacity`). Deferred: it optimizes the wrong step —
-  retrying across AZs cannot succeed during a region-wide shortage, which is a
-  distinct failure from single-AZ misalignment. A more useful future direction
-  is a **pre-deployment capacity check** (surface instance-type offerings per AZ
-  and, where available, Spot placement scores) so a caller learns where a launch
-  can succeed *before* a deploy-and-rollback cycle, and can be steered to a
-  Capacity Reservation, another family, or another region. Recorded as a
-  candidate; not adopted now (KISS).
+- **Capacity-aware ICE retry in the MCP `deploy_stack` tool** (auto-try another
+  subnet on `InsufficientInstanceCapacity`). Deferred: heavier (MCP code +
+  cross-AZ retry logic + tests), and subsequent testing showed it optimizes the
+  wrong step — retrying across AZs cannot succeed during a region-wide shortage,
+  which is a distinct failure from single-AZ misalignment. A more useful future
+  direction is a **pre-deployment capacity check** (surface instance-type
+  offerings per AZ and, where available, Spot placement scores) so the caller
+  learns where a launch can succeed *before* a deploy-and-rollback cycle, and
+  can be steered to a Capacity Reservation, another family, or another region.
+  Recorded as a candidate; not adopted now (KISS), pending a separate design
+  decision.

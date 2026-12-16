@@ -27,10 +27,6 @@ Metadata:
           - VpcId
           - SubnetId
       - Label:
-          default: 'Storage'
-        Parameters:
-          - SharedStorageBucketName
-      - Label:
           default: 'Cost Management'
         Parameters:
           - EnableIdleShutdown
@@ -70,8 +66,6 @@ Metadata:
         default: 'VPC ID'
       SubnetId:
         default: 'Subnet ID'
-      SharedStorageBucketName:
-        default: 'Shared Storage Bucket Name'
       EnableIdleShutdown:
         default: 'Auto-Stop Idle Instances'
       IdleMinutesBeforeStop:
@@ -116,7 +110,7 @@ Parameters:
   InstanceType:
     Type: String
     Default: g6.xlarge
-    Description: 'GPU instance type. G-series for inference/fine-tuning (g6=L4, g6e=L40S, g5=A10G). P-series for large-scale training (p5=H100, p6-b200=B200, p6-b300=B300 Ultra) — requires a Capacity Block reservation. See the templates README for help choosing. GPU capacity is often constrained — before deploying, check availability with "aws ec2 describe-instance-type-offerings" (which AZs offer the type) and "aws ec2 get-spot-placement-scores" (a 1-10 likelihood proxy); if capacity is scarce, prefer a Capacity Reservation, a different size/family, or another region over repeated retries.'
+    Description: 'GPU instance type. G-series for inference/fine-tuning (g6=L4, g6e=L40S, g5=A10G). P-series for large-scale training (p5=H100, p6-b200=B200, p6-b300=B300 Ultra) — requires a Capacity Block reservation. See the templates README for help choosing. GPU capacity is often constrained — check availability before deploying (the MCP server''s check_instance_capacity tool reports offering AZs and Spot placement scores); if capacity is scarce, prefer a Capacity Reservation, a different size/family, or another region over repeated retries.'
     AllowedPattern: '^[gp][0-9][a-z0-9-]*\.(xlarge|[0-9]*xlarge|metal)$'
     ConstraintDescription: 'Must be a G-series or P-series instance type (e.g., g6.xlarge, g6e.2xlarge, p5.48xlarge, p6-b200.48xlarge)'
 
@@ -124,7 +118,7 @@ Parameters:
     Type: String
     Default: on-demand
     AllowedValues: [on-demand, spot]
-    Description: 'on-demand: guaranteed availability. spot: up to 70% savings but instance can be interrupted (stops gracefully, data preserved). Use Spot for batch jobs, On-Demand for interactive work.'
+    Description: 'on-demand: not interrupted by AWS. spot: discounted up to 90% vs On-Demand but the instance can be interrupted (stops gracefully, data preserved). Use Spot for batch jobs, On-Demand for interactive work.'
 
   CapacityReservationId:
     Type: String
@@ -174,23 +168,9 @@ Parameters:
       Availability Zone. GPU capacity varies by AZ: if you hit an
       InsufficientInstanceCapacity error, try a subnet in a different AZ (the
       Research VPC spans 3 AZs by default, giving you three subnets to choose
-      from). Must be in the same VPC/subnets as your EFS mount targets if using
-      shared storage. Use a private subnet for production workloads, public for
-      quick experiments.
-
-  SharedStorageBucketName:
-    Type: String
-    Default: ''
-    Description: >-
-      GIVES YOU A MOUNTED FILESYSTEM at /mnt/s3files. Provide a name and this
-      template CREATES a new S3 Files filesystem (backing bucket named
-      {your-value}-{AccountId}-{Region}) and mounts it. This is the recommended
-      way to get shared storage you can read/write like a local folder. Leave
-      blank for no mounted storage. (To mount an EXISTING S3 Files filesystem
-      instead, use S3FilesFileSystemId. To only get CLI access to an existing
-      plain bucket with no mount, use S3BucketName.)
-    AllowedPattern: '^$|^[a-z0-9][a-z0-9-]{1,40}$'
-    ConstraintDescription: 'Lowercase letters, numbers, and hyphens only (max 40 chars), or blank for no storage'
+      from). If mounting shared storage (EFS or S3 Files), use a subnet in the
+      same VPC as that filesystem. Use a private subnet for production workloads,
+      public for quick experiments.
 
   EfsFileSystemId:
     Type: String
@@ -211,8 +191,9 @@ Parameters:
       to an existing plain S3 bucket via the AWS CLI (aws s3 cp/sync); the bucket
       does NOT appear as a mounted folder. Good for high-I/O jobs where you sync
       data to fast local EBS, compute, then sync results back. If you want a
-      mounted filesystem at /mnt/s3files instead, use SharedStorageBucketName.
-      Leave blank if not granting bucket access.
+      mounted filesystem at /mnt/s3files instead, deploy the s3-files template
+      and pass its filesystem ID as S3FilesFileSystemId. Leave blank if not
+      granting bucket access.
     AllowedPattern: '^$|^[a-z0-9][a-z0-9.\-]{1,61}[a-z0-9]$'
     ConstraintDescription: 'Must be a valid S3 bucket name (3-63 chars, lowercase, numbers, hyphens, periods) or blank'
 
@@ -220,11 +201,11 @@ Parameters:
     Type: String
     Default: ''
     Description: >-
-      MOUNTS AN EXISTING S3 Files filesystem at /mnt/s3files. Use this to reuse
-      an S3 Files filesystem you already deployed (via the s3-files template) —
-      e.g. to share it across instances. To CREATE a new mount instead, use
-      SharedStorageBucketName. Leave blank if not mounting an existing S3 Files
-      filesystem.
+      MOUNTS AN EXISTING S3 Files filesystem at /mnt/s3files. Deploy the s3-files
+      template first (it wraps an S3 Files filesystem around a new OR existing S3
+      bucket) and pass its FileSystemId output here (fs-xxxx). This is the way to
+      get a mounted, S3-backed filesystem on this instance. Leave blank if not
+      mounting an S3 Files filesystem.
     AllowedPattern: '^$|^fs-[a-f0-9]+$'
     ConstraintDescription: 'Must be a valid S3 Files filesystem ID (fs-xxxx) or blank'
 
@@ -236,9 +217,9 @@ Parameters:
   SSHAllowedIps:
     Type: String
     Default: ''
-    Description: 'CIDR block allowed to SSH to this instance (e.g., 203.0.113.0/24 for your office, 0.0.0.0/0 for anywhere). Required when a key pair is provided.'
-    AllowedPattern: '^$|^(\d{1,3}\.){3}\d{1,3}/\d{1,2}$'
-    ConstraintDescription: 'Must be a valid CIDR block (e.g., 10.0.0.0/8, 0.0.0.0/0) or blank'
+    Description: 'CIDR block allowed to SSH to this instance: your IP as /32 (find it at https://checkip.amazonaws.com) or your campus range, prefix /8 or narrower. Required when a key pair is provided. SSM Session Manager needs no inbound rule and is the recommended way to connect.'
+    AllowedPattern: '^$|^(\d{1,3}\.){3}\d{1,3}/([89]|[12]\d|3[0-2])$'
+    ConstraintDescription: 'Must be blank or an IPv4 CIDR with prefix /8 to /32 (e.g., 203.0.113.10/32 for one IP, 198.51.100.0/24 for an office). Open or near-open ranges (/0 to /7) are not allowed.'
 
   EnableIdleShutdown:
     Type: String
@@ -253,7 +234,12 @@ Parameters:
     MaxValue: 1440
     Description: 'Minutes of inactivity (CPU < 5%) before the instance is automatically stopped. Default 120 (2 hours). Minimum 15 minutes, maximum 1440 (24 hours).'
 
+  PermissionsBoundaryName:
+    Type: String
+    Default: ''  # permissions-boundary-default
+    Description: 'IAM permissions boundary policy in this account to attach to the roles this template creates. Leave as is; your administrator sets it.'
 Conditions:
+  HasPermissionsBoundary: !Not [!Equals [!Ref PermissionsBoundaryName, '']]
   HasOwner: !Not [!Equals [!Ref Owner, '']]
   HasCustomAmi: !Not [!Equals [!Ref CustomAmiId, '']]
   IsSpot: !Equals [!Ref PricingModel, 'spot']
@@ -263,11 +249,10 @@ Conditions:
   HasEfs: !Not [!Equals [!Ref EfsFileSystemId, '']]
   HasS3: !Not [!Equals [!Ref S3BucketName, '']]
   HasS3Files: !Not [!Equals [!Ref S3FilesFileSystemId, '']]
-  AutoCreateS3Files: !Not [!Equals [!Ref SharedStorageBucketName, '']]
   HasKeyPair: !Not [!Equals [!Ref KeyPairName, '']]
   IsUbuntu: !Equals [!Ref OperatingSystem, 'ubuntu-2204']
   IsAL2023: !Not [!Condition IsUbuntu]
-  NeedsAL2023UserData: !And [!Condition IsAL2023, !Or [!Condition HasEfs, !Condition HasS3Files, !Condition AutoCreateS3Files]]
+  NeedsAL2023UserData: !And [!Condition IsAL2023, !Or [!Condition HasEfs, !Condition HasS3Files]]
   IdleShutdownEnabled: !Equals [!Ref EnableIdleShutdown, 'yes']
 
 Resources:
@@ -299,6 +284,7 @@ Resources:
   InstanceRole:
     Type: AWS::IAM::Role
     Properties:
+      PermissionsBoundary: !If [HasPermissionsBoundary, !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/${PermissionsBoundaryName}', !Ref 'AWS::NoValue']
       AssumeRolePolicyDocument:
         Version: '2012-10-17'
         Statement:
@@ -351,7 +337,7 @@ Resources:
 
   S3FilesAccessPolicy:
     Type: AWS::IAM::Policy
-    Condition: AutoCreateS3Files
+    Condition: HasS3Files
     Properties:
       PolicyName: !Sub '${AWS::StackName}-s3files-access'
       Roles:
@@ -364,129 +350,9 @@ Resources:
               - s3files:ClientMount
               - s3files:ClientWrite
               - s3files:ClientRootAccess
-            Resource: '*'
-          - Effect: Allow
-            Action:
-              - s3:GetObject
-              - s3:PutObject
-              - s3:DeleteObject
-              - s3:ListBucket
-            Resource:
-              - !Sub 'arn:${AWS::Partition}:s3:::${AutoS3Bucket}'
-              - !Sub 'arn:${AWS::Partition}:s3:::${AutoS3Bucket}/*'
-
-  AutoS3Bucket:
-    Type: AWS::S3::Bucket
-    Condition: AutoCreateS3Files
-    DeletionPolicy: Delete
-    UpdateReplacePolicy: Delete
-    Properties:
-      BucketName: !Sub '${SharedStorageBucketName}-${AWS::AccountId}-${AWS::Region}'
-      BucketEncryption:
-        ServerSideEncryptionConfiguration:
-          - ServerSideEncryptionByDefault:
-              SSEAlgorithm: AES256
-      PublicAccessBlockConfiguration:
-        BlockPublicAcls: true
-        BlockPublicPolicy: true
-        IgnorePublicAcls: true
-        RestrictPublicBuckets: true
-      VersioningConfiguration:
-        Status: Enabled
-      Tags:
-        - Key: Project
-          Value: !Ref ProjectName
-        - Key: CostCenter
-          Value: !Ref CostCenter
-        - Key: ManagedBy
-          Value: ResearchStack
-
-  AutoS3BucketPolicy:
-    Type: AWS::S3::BucketPolicy
-    Condition: AutoCreateS3Files
-    Properties:
-      Bucket: !Ref AutoS3Bucket
-      PolicyDocument:
-        Version: '2012-10-17'
-        Statement:
-          - Sid: DenyUnencryptedTransport
-            Effect: Deny
-            Principal: '*'
-            Action: 's3:*'
-            Resource:
-              - !GetAtt AutoS3Bucket.Arn
-              - !Sub '${AutoS3Bucket.Arn}/*'
-            Condition:
-              Bool:
-                'aws:SecureTransport': 'false'
-
-  AutoS3FilesRole:
-    Type: AWS::IAM::Role
-    Condition: AutoCreateS3Files
-    Properties:
-      AssumeRolePolicyDocument:
-        Version: '2012-10-17'
-        Statement:
-          - Effect: Allow
-            Principal:
-              Service: elasticfilesystem.amazonaws.com
-            Action: sts:AssumeRole
-      Policies:
-        - PolicyName: S3Access
-          PolicyDocument:
-            Version: '2012-10-17'
-            Statement:
-              - Effect: Allow
-                Action: [s3:GetObject, s3:GetObject*, s3:PutObject, s3:PutObject*, s3:DeleteObject*, s3:AbortMultipartUpload, s3:List*]
-                Resource:
-                  - !Sub 'arn:${AWS::Partition}:s3:::${AutoS3Bucket}'
-                  - !Sub 'arn:${AWS::Partition}:s3:::${AutoS3Bucket}/*'
-              - Effect: Allow
-                Action: [events:DeleteRule, events:DisableRule, events:EnableRule, events:PutRule, events:PutTargets, events:RemoveTargets]
-                Resource: 'arn:aws:events:*:*:rule/DO-NOT-DELETE-S3-Files*'
-                Condition:
-                  StringEquals:
-                    events:ManagedBy: elasticfilesystem.amazonaws.com
-              - Effect: Allow
-                Action: [events:DescribeRule, events:ListRuleNamesByTarget, events:ListRules, events:ListTargetsByRule]
-                Resource: 'arn:aws:events:*:*:rule/*'
-
-  AutoS3FilesFileSystem:
-    Type: AWS::S3Files::FileSystem
-    Condition: AutoCreateS3Files
-    Properties:
-      Bucket: !Sub 'arn:${AWS::Partition}:s3:::${AutoS3Bucket}'
-      RoleArn: !GetAtt AutoS3FilesRole.Arn
-      AcceptBucketWarning: true
-      Tags:
-        - Key: Project
-          Value: !Ref ProjectName
-        - Key: CostCenter
-          Value: !Ref CostCenter
-        - Key: ManagedBy
-          Value: ResearchStack
-
-  AutoS3FilesSG:
-    Type: AWS::EC2::SecurityGroup
-    Condition: AutoCreateS3Files
-    Properties:
-      GroupDescription: !Sub 'NFS for ${ProjectName} S3 Files'
-      VpcId: !Ref VpcId
-      SecurityGroupIngress:
-        - IpProtocol: tcp
-          FromPort: 2049
-          ToPort: 2049
-          SourceSecurityGroupId: !Ref SecurityGroup
-          Description: 'NFS from instance security group'
-
-  AutoS3FilesMountTarget:
-    Type: AWS::S3Files::MountTarget
-    Condition: AutoCreateS3Files
-    Properties:
-      FileSystemId: !Ref AutoS3FilesFileSystem
-      SubnetId: !Ref SubnetId
-      SecurityGroups:
-        - !Ref AutoS3FilesSG
+            # Scoped to the one filesystem this instance mounts. The filesystem
+            # must be in this account and Region (mount targets live in the VPC).
+            Resource: !Sub 'arn:${AWS::Partition}:s3files:${AWS::Region}:${AWS::AccountId}:file-system/${S3FilesFileSystemId}'
 
   CapacityReservationLaunchTemplate:
     Type: AWS::EC2::LaunchTemplate
@@ -581,17 +447,49 @@ Resources:
                 mkdir -p /mnt/efs
                 mount -t efs -o tls $EFS_ID:/ /mnt/efs
                 echo "$EFS_ID:/ /mnt/efs efs _netdev,tls 0 0" >> /etc/fstab
+                # EFS also mounts root:root 755 — give the default login user ownership so
+                # they can write to their own shared storage without sudo.
+                if findmnt -rno TARGET /mnt/efs >/dev/null 2>&1; then
+                  EFS_OWNER=$(id -un 1000 2>/dev/null || echo root)
+                  chown "$EFS_OWNER":"$EFS_OWNER" /mnt/efs
+                fi
               fi
 
               if [ -n "$S3FILES_ID" ]; then
                 mkdir -p /mnt/s3files
-                for i in $(seq 1 20); do mount -t s3files $S3FILES_ID:/ /mnt/s3files && break; echo "S3 Files mount retry $i/20, waiting 15s..."; sleep 15; done
+                # Record the mount in fstab BEFORE attempting it, so a later 'mount -a' or a
+                # reboot recovers automatically if the first-boot attempt loses the race.
                 echo "$S3FILES_ID:/ /mnt/s3files s3files _netdev 0 0" >> /etc/fstab
+                # The mount target's DNS name only resolves once the mount target is live,
+                # which can lag its CloudFormation CREATE_COMPLETE. Retry up to 10 minutes.
+                S3FILES_MOUNTED=no
+                for i in $(seq 1 40); do
+                  if mount -t s3files $S3FILES_ID:/ /mnt/s3files; then S3FILES_MOUNTED=yes; break; fi
+                  echo "S3 Files not mountable yet (attempt $i/40) - retrying in 15s..."
+                  sleep 15
+                done
+                if [ "$S3FILES_MOUNTED" = "yes" ]; then
+                  # The filesystem root mounts as root:root 755, which locks out the default
+                  # login user. Hand it to them so the storage is actually usable.
+                  S3FILES_OWNER=$(id -un 1000 2>/dev/null || echo root)
+                  chown "$S3FILES_OWNER":"$S3FILES_OWNER" /mnt/s3files
+                else
+                  # Fail loudly. An unmounted /mnt/s3files is a plain directory on the root
+                  # EBS volume that silently absorbs writes — it looks like success until the
+                  # disk fills. Mode 000 + a marker file make the failure discoverable.
+                  echo "ERROR: S3 Files did not mount at /mnt/s3files after 10 minutes." >&2
+                  chmod 000 /mnt/s3files
+                  echo "S3 Files did not mount at /mnt/s3files during first boot." > /mnt/S3FILES-MOUNT-FAILED.txt
+                  echo "" >> /mnt/S3FILES-MOUNT-FAILED.txt
+                  echo "Do NOT write data to /mnt/s3files until this is fixed. It is currently a" >> /mnt/S3FILES-MOUNT-FAILED.txt
+                  echo "plain directory on the root EBS volume, NOT the S3-backed filesystem." >> /mnt/S3FILES-MOUNT-FAILED.txt
+                  echo "It was set to mode 000 to prevent silent data loss." >> /mnt/S3FILES-MOUNT-FAILED.txt
+                  echo "" >> /mnt/S3FILES-MOUNT-FAILED.txt
+                  echo "Fix:    sudo mount -a        (the /etc/fstab entry is already in place)" >> /mnt/S3FILES-MOUNT-FAILED.txt
+                  echo "Verify: df -hT /mnt/s3files  (Type should be nfs4, not xfs)" >> /mnt/S3FILES-MOUNT-FAILED.txt
+                fi
               fi
-            - ResolvedS3FilesId: !If
-                - AutoCreateS3Files
-                - !Select [1, !Split ['file-system/', !Ref AutoS3FilesFileSystem]]
-                - !Ref S3FilesFileSystemId
+            - ResolvedS3FilesId: !Ref S3FilesFileSystemId
         - !If
           - NeedsAL2023UserData
           - Fn::Base64: !Sub
@@ -604,18 +502,50 @@ Resources:
                   mkdir -p /mnt/efs
                   mount -t efs -o tls $EFS_ID:/ /mnt/efs
                   echo "$EFS_ID:/ /mnt/efs efs _netdev,tls 0 0" >> /etc/fstab
+                  # EFS also mounts root:root 755 — give the default login user ownership so
+                  # they can write to their own shared storage without sudo.
+                  if findmnt -rno TARGET /mnt/efs >/dev/null 2>&1; then
+                    EFS_OWNER=$(id -un 1000 2>/dev/null || echo root)
+                    chown "$EFS_OWNER":"$EFS_OWNER" /mnt/efs
+                  fi
                 fi
 
                 S3FILES_ID="${ResolvedS3FilesId}"
                 if [ -n "$S3FILES_ID" ]; then
                   mkdir -p /mnt/s3files
-                  for i in $(seq 1 20); do mount -t s3files $S3FILES_ID:/ /mnt/s3files && break; echo "S3 Files mount retry $i/20, waiting 15s..."; sleep 15; done
+                  # Record the mount in fstab BEFORE attempting it, so a later 'mount -a' or a
+                  # reboot recovers automatically if the first-boot attempt loses the race.
                   echo "$S3FILES_ID:/ /mnt/s3files s3files _netdev 0 0" >> /etc/fstab
+                  # The mount target's DNS name only resolves once the mount target is live,
+                  # which can lag its CloudFormation CREATE_COMPLETE. Retry up to 10 minutes.
+                  S3FILES_MOUNTED=no
+                  for i in $(seq 1 40); do
+                    if mount -t s3files $S3FILES_ID:/ /mnt/s3files; then S3FILES_MOUNTED=yes; break; fi
+                    echo "S3 Files not mountable yet (attempt $i/40) - retrying in 15s..."
+                    sleep 15
+                  done
+                  if [ "$S3FILES_MOUNTED" = "yes" ]; then
+                    # The filesystem root mounts as root:root 755, which locks out the default
+                    # login user. Hand it to them so the storage is actually usable.
+                    S3FILES_OWNER=$(id -un 1000 2>/dev/null || echo root)
+                    chown "$S3FILES_OWNER":"$S3FILES_OWNER" /mnt/s3files
+                  else
+                    # Fail loudly. An unmounted /mnt/s3files is a plain directory on the root
+                    # EBS volume that silently absorbs writes — it looks like success until the
+                    # disk fills. Mode 000 + a marker file make the failure discoverable.
+                    echo "ERROR: S3 Files did not mount at /mnt/s3files after 10 minutes." >&2
+                    chmod 000 /mnt/s3files
+                    echo "S3 Files did not mount at /mnt/s3files during first boot." > /mnt/S3FILES-MOUNT-FAILED.txt
+                    echo "" >> /mnt/S3FILES-MOUNT-FAILED.txt
+                    echo "Do NOT write data to /mnt/s3files until this is fixed. It is currently a" >> /mnt/S3FILES-MOUNT-FAILED.txt
+                    echo "plain directory on the root EBS volume, NOT the S3-backed filesystem." >> /mnt/S3FILES-MOUNT-FAILED.txt
+                    echo "It was set to mode 000 to prevent silent data loss." >> /mnt/S3FILES-MOUNT-FAILED.txt
+                    echo "" >> /mnt/S3FILES-MOUNT-FAILED.txt
+                    echo "Fix:    sudo mount -a        (the /etc/fstab entry is already in place)" >> /mnt/S3FILES-MOUNT-FAILED.txt
+                    echo "Verify: df -hT /mnt/s3files  (Type should be nfs4, not xfs)" >> /mnt/S3FILES-MOUNT-FAILED.txt
+                  fi
                 fi
-              - ResolvedS3FilesId: !If
-                - AutoCreateS3Files
-                - !Select [1, !Split ['file-system/', !Ref AutoS3FilesFileSystem]]
-                - !Ref S3FilesFileSystemId
+              - ResolvedS3FilesId: !Ref S3FilesFileSystemId
           - !Ref 'AWS::NoValue'
       Tags:
         - Key: Name
@@ -697,7 +627,3 @@ Outputs:
     Description: 'This instance will auto-stop after the configured idle period. Use the StartInstanceCommand to restart it.'
     Value: !Sub 'Auto-stop enabled: instance stops after ${IdleMinutesBeforeStop} minutes of idle CPU (< 5%)'
 
-  SharedStorageBucket:
-    Condition: AutoCreateS3Files
-    Description: 'S3 bucket backing the shared storage at /mnt/s3files. Browse in the S3 console or access via CLI.'
-    Value: !Ref AutoS3Bucket

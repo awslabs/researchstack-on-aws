@@ -1,0 +1,273 @@
+{
+  "search_products_as_admin": {
+    "ProductViewDetails": [
+      {
+        "ProductViewSummary": {
+          "Id": "prodview-example000001",
+          "ProductId": "prod-example000001",
+          "Name": "Research Networking (VPC)",
+          "Owner": "ResearchStack on AWS",
+          "ShortDescription": "Reusable VPC with public/private subnets, NAT gateway, and VPC endpoints",
+          "Type": "CLOUD_FORMATION_TEMPLATE",
+          "Distributor": "Example Cloud Team",
+          "HasDefaultPath": false,
+          "SupportEmail": "cloud-support@example.com",
+          "SupportDescription": "Contact the Cloud Team for help with provisioning or troubleshooting",
+          "SupportUrl": "https://example.com/cloud-support"
+        },
+        "Status": "CREATED",
+        "ProductARN": "arn:aws:catalog:us-east-1:123456789012:product/prod-example000001",
+        "CreatedTime": "2026-05-21 12:42:46-04:00"
+      },
+      {
+        "ProductViewSummary": {
+          "Id": "prodview-example000002",
+          "ProductId": "prod-example000002",
+          "Name": "Storage Bucket",
+          "Owner": "ResearchStack on AWS",
+          "ShortDescription": "Secure S3 bucket with versioning and intelligent tiering for research data",
+          "Type": "CLOUD_FORMATION_TEMPLATE",
+          "Distributor": "Example Cloud Team",
+          "HasDefaultPath": false,
+          "SupportEmail": "cloud-support@example.com",
+          "SupportDescription": "Contact the Cloud Team for help with provisioning or troubleshooting",
+          "SupportUrl": "https://example.com/cloud-support"
+        },
+        "Status": "CREATED",
+        "ProductARN": "arn:aws:catalog:us-east-1:123456789012:product/prod-example000002",
+        "CreatedTime": "2026-05-21 12:42:46-04:00"
+      },
+      {
+        "ProductViewSummary": {
+          "Id": "prodview-example000003",
+          "ProductId": "prod-example000003",
+          "Name": "S3 Files (Filesystem on S3)",
+          "Owner": "ResearchStack on AWS",
+          "ShortDescription": "Mount an S3 bucket as a POSIX filesystem via NFS - data billed at S3 storage rates, full read/write support",
+          "Type": "CLOUD_FORMATION_TEMPLATE",
+          "Distributor": "Example Cloud Team",
+          "HasDefaultPath": false,
+          "SupportEmail": "cloud-support@example.com",
+          "SupportDescription": "Contact the Cloud Team for help with provisioning or troubleshooting",
+          "SupportUrl": "https://example.com/cloud-support"
+        },
+        "Status": "CREATED",
+        "ProductARN": "arn:aws:catalog:us-east-1:123456789012:product/prod-example000003",
+        "CreatedTime": "2026-05-21 12:42:46-04:00"
+      },
+      {
+        "ProductViewSummary": {
+          "Id": "prodview-example000004",
+          "ProductId": "prod-example000004",
+          "Name": "Shared File Storage (EFS)",
+          "Owner": "ResearchStack on AWS",
+          "ShortDescription": "Network file system for shared access across multiple instances",
+          "Type": "CLOUD_FORMATION_TEMPLATE",
+          "Distributor": "Example Cloud Team",
+          "HasDefaultPath": false,
+          "SupportEmail": "cloud-support@example.com",
+          "SupportDescription": "Contact the Cloud Team for help with provisioning or troubleshooting",
+          "SupportUrl": "https://example.com/cloud-support"
+        },
+        "Status": "CREATED",
+        "ProductARN": "arn:aws:catalog:us-east-1:123456789012:product/prod-example000004",
+        "CreatedTime": "2026-05-21 12:42:57-04:00"
+      },
+      {
+        "ProductViewSummary": {
+          "Id": "prodview-example000005",
+          "ProductId": "prod-example000005",
+          "Name": "Budget Alert",
+          "Owner": "ResearchStack on AWS",
+          "ShortDescription": "Monthly budget tracking by cost center with email alerts at 50%, 80%, and 100% thresholds. Optionally scoped to a specific project.",
+          "Type": "CLOUD_FORMATION_TEMPLATE",
+          "Distributor": "Example Cloud Team",
+          "HasDefaultPath": false,
+          "SupportEmail": "cloud-support@example.com",
+          "SupportDescription": "Contact the Cloud Team for help with provisioning or troubleshooting",
+          "SupportUrl": "https://example.com/cloud-support"
+        },
+        "Status": "CREATED",
+        "ProductARN": "arn:aws:catalog:us-east-1:123456789012:product/prod-example000005",
+        "CreatedTime": "2026-05-21 12:42:57-04:00"
+      },
+      {
+        "ProductViewSummary": {
+          "Id": "prodview-example000006",
+          "ProductId": "prod-example000006",
+          "Name": "Slurm Cluster (ParallelCluster)",
+          "Owner": "ResearchStack on AWS",
+          "ShortDescription": "Full HPC cluster with Slurm scheduler, optional DCV remote desktop, and shared storage",
+          "Type": "CLOUD_FORMATION_TEMPLATE",
+          "Distributor": "Example Cloud Team",
+          "HasDefaultPath": false,
+          "SupportEmail": "cloud-support@example.com",
+          "SupportDescription": "Contact the Cloud Team for help with provisioning or troubleshooting",
+          "SupportUrl": "https://example.com/cloud-support"
+        },
+        "Status": "CREATED",
+        "ProductARN": "arn:aws:catalog:us-east-1:123456789012:product/prod-example000006",
+        "CreatedTime": "2026-05-21 12:42:58-04:00"
+      },
+      {
+        "ProductViewSummary": {
+          "Id": "prodview-example000007",
+          "ProductId": "prod-example000007",
+          "Name": "SageMaker Studio",
+          "Owner": "ResearchStack on AWS",
+          "ShortDescription": "Managed Jupyter environment with GPU support for ML development",
+          "Type": "CLOUD_FORMATION_TEMPLATE",
+          "Distributor": "Example Cloud Team",
+          "HasDefaultPath": false,
+          "SupportEmail": "cloud-support@example.com",
+          "SupportDescription": "Contact the Cloud Team for help with provisioning or troubleshooting",
+          "SupportUrl": "https://example.com/cloud-support"
+        },
+        "Status": "CREATED",
+        "ProductARN": "arn:aws:catalog:us-east-1:123456789012:product/prod-example000007",
+        "CreatedTime": "2026-05-21 18:28:56-04:00"
+      },
+      {
+        "ProductViewSummary": {
+          "Id": "prodview-example000008",
+          "ProductId": "prod-example000008",
+          "Name": "GPU Compute (EC2)",
+          "Owner": "ResearchStack on AWS",
+          "ShortDescription": "G-series NVIDIA GPU instances with Deep Learning Base AMI for ML training, inference, and GPU-accelerated research",
+          "Type": "CLOUD_FORMATION_TEMPLATE",
+          "Distributor": "Example Cloud Team",
+          "HasDefaultPath": false,
+          "SupportEmail": "cloud-support@example.com",
+          "SupportDescription": "Contact the Cloud Team for help with provisioning or troubleshooting",
+          "SupportUrl": "https://example.com/cloud-support"
+        },
+        "Status": "CREATED",
+        "ProductARN": "arn:aws:catalog:us-east-1:123456789012:product/prod-example000008",
+        "CreatedTime": "2026-05-21 18:44:45-04:00"
+      },
+      {
+        "ProductViewSummary": {
+          "Id": "prodview-example000009",
+          "ProductId": "prod-example000009",
+          "Name": "Memory-Optimized Compute (EC2)",
+          "Owner": "ResearchStack on AWS",
+          "ShortDescription": "R-series instances for memory-intensive workloads like genomics and large datasets",
+          "Type": "CLOUD_FORMATION_TEMPLATE",
+          "Distributor": "Example Cloud Team",
+          "HasDefaultPath": false,
+          "SupportEmail": "cloud-support@example.com",
+          "SupportDescription": "Contact the Cloud Team for help with provisioning or troubleshooting",
+          "SupportUrl": "https://example.com/cloud-support"
+        },
+        "Status": "CREATED",
+        "ProductARN": "arn:aws:catalog:us-east-1:123456789012:product/prod-example000009",
+        "CreatedTime": "2026-05-21 18:44:57-04:00"
+      },
+      {
+        "ProductViewSummary": {
+          "Id": "prodview-example000010",
+          "ProductId": "prod-example000010",
+          "Name": "General Purpose Compute (EC2)",
+          "Owner": "ResearchStack on AWS",
+          "ShortDescription": "M-series instances for balanced CPU, memory, and networking workloads",
+          "Type": "CLOUD_FORMATION_TEMPLATE",
+          "Distributor": "Example Cloud Team",
+          "HasDefaultPath": false,
+          "SupportEmail": "cloud-support@example.com",
+          "SupportDescription": "Contact the Cloud Team for help with provisioning or troubleshooting",
+          "SupportUrl": "https://example.com/cloud-support"
+        },
+        "Status": "CREATED",
+        "ProductARN": "arn:aws:catalog:us-east-1:123456789012:product/prod-example000010",
+        "CreatedTime": "2026-05-21 18:44:57-04:00"
+      },
+      {
+        "ProductViewSummary": {
+          "Id": "prodview-example000011",
+          "ProductId": "prod-example000011",
+          "Name": "CPU-Optimized Compute (EC2)",
+          "Owner": "ResearchStack on AWS",
+          "ShortDescription": "C-series instances for compute-intensive tasks like simulations and modeling",
+          "Type": "CLOUD_FORMATION_TEMPLATE",
+          "Distributor": "Example Cloud Team",
+          "HasDefaultPath": false,
+          "SupportEmail": "cloud-support@example.com",
+          "SupportDescription": "Contact the Cloud Team for help with provisioning or troubleshooting",
+          "SupportUrl": "https://example.com/cloud-support"
+        },
+        "Status": "CREATED",
+        "ProductARN": "arn:aws:catalog:us-east-1:123456789012:product/prod-example000011",
+        "CreatedTime": "2026-05-21 18:44:57-04:00"
+      },
+      {
+        "ProductViewSummary": {
+          "Id": "prodview-example000012",
+          "ProductId": "prod-example000012",
+          "Name": "Spot Fleet (EC2)",
+          "Owner": "ResearchStack on AWS",
+          "ShortDescription": "Cost-optimized Spot instances across multiple instance types and AZs \u2014 discounts of up to 90% vs On-Demand",
+          "Type": "CLOUD_FORMATION_TEMPLATE",
+          "Distributor": "Example Cloud Team",
+          "HasDefaultPath": false,
+          "SupportEmail": "cloud-support@example.com",
+          "SupportDescription": "Contact the Cloud Team for help with provisioning or troubleshooting",
+          "SupportUrl": "https://example.com/cloud-support"
+        },
+        "Status": "CREATED",
+        "ProductARN": "arn:aws:catalog:us-east-1:123456789012:product/prod-example000012",
+        "CreatedTime": "2026-05-21 18:44:57-04:00"
+      }
+    ]
+  },
+  "list_launch_paths": {
+    "LaunchPathSummaries": [
+      {
+        "Id": "lpv3-dwfnnnnyad5fc",
+        "ConstraintSummaries": [
+          {
+            "Type": "LAUNCH"
+          }
+        ],
+        "Tags": [
+          {
+            "Key": "Project",
+            "Value": "ResearchStack"
+          },
+          {
+            "Key": "DeployedBy",
+            "Value": "CDK"
+          },
+          {
+            "Key": "Environment",
+            "Value": "dev"
+          },
+          {
+            "Key": "Project",
+            "Value": "ResearchStack"
+          },
+          {
+            "Key": "DeployedBy",
+            "Value": "CDK"
+          },
+          {
+            "Key": "Environment",
+            "Value": "dev"
+          }
+        ],
+        "Name": "Research Computing"
+      }
+    ]
+  },
+  "list_provisioning_artifacts": {
+    "ProvisioningArtifactDetails": [
+      {
+        "Id": "pa-example000001",
+        "Name": "v1",
+        "Type": "CLOUD_FORMATION_TEMPLATE",
+        "CreatedTime": "2026-05-21 12:42:46-04:00",
+        "Active": true,
+        "Guidance": "DEFAULT"
+      }
+    ]
+  }
+}

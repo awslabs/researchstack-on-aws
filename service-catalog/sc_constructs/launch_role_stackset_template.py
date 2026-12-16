@@ -21,6 +21,7 @@ class LaunchRoleStacksetProps:
         portfolio_name: str,
         managed_policy_names: Optional[List[str]] = None,
         custom_policy: Optional[List[Dict]] = None,
+        permissions_boundary: str = "",
     ):
         ok, reason = ServiceCatalogRoleNaming.validate_name_components(
             product_name=product_name,
@@ -33,6 +34,7 @@ class LaunchRoleStacksetProps:
         self.portfolio_name = portfolio_name
         self.managed_policy_names = managed_policy_names or []
         self.custom_policy = custom_policy or []
+        self.permissions_boundary = permissions_boundary
 
 
 class LaunchRoleStacksetTemplate(BaseStacksetTemplate):
@@ -49,4 +51,5 @@ class LaunchRoleStacksetTemplate(BaseStacksetTemplate):
             portfolio_name=self.props["portfolio_name"],
             managed_policy_names=self.props.get("managed_policy_names", []),
             custom_policy=self.props.get("custom_policy", []),
+            permissions_boundary=self.props.get("permissions_boundary") or None,
         )

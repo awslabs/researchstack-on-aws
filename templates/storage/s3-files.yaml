@@ -1,7 +1,7 @@
 # Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
 # SPDX-License-Identifier: Apache-2.0
 AWSTemplateFormatVersion: '2010-09-09'
-Description: 'Amazon S3 Files — Mount an S3 bucket as a POSIX filesystem via NFS. ~13x cheaper than EFS for storage, with full read/write support.'
+Description: 'Amazon S3 Files — Mount an S3 bucket as a POSIX filesystem via NFS. Data stays in S3 at S3 storage rates, with full read/write support.'
 
 Metadata:
   AWS::CloudFormation::Interface:
@@ -30,7 +30,7 @@ Metadata:
       VpcId:
         default: 'VPC ID'
       SubnetIds:
-        default: 'Subnets (select 2+ for availability)'
+        default: 'Subnets (1 for single instance, up to 3 for multi-AZ)'
 
 Parameters:
   ProjectName:
@@ -54,21 +54,47 @@ Parameters:
   ExistingS3BucketName:
     Type: String
     Default: ''
-    Description: 'Name of an existing S3 bucket. If blank, a new encrypted bucket is created automatically. The bucket must be in the same region as this stack.'
+    Description: >-
+      Name of an existing S3 bucket. If blank, a new encrypted, versioned bucket
+      is created automatically. IMPORTANT: an existing bucket MUST have versioning
+      enabled — S3 Files fails to create the filesystem otherwise ("Your bucket must
+      have versioning enabled"). Enable it first with: aws s3api put-bucket-versioning
+      --bucket <name> --versioning-configuration Status=Enabled. The bucket must also
+      be in the same region as this stack. Files in S3 Glacier Flexible Retrieval or
+      Deep Archive, or in the S3 Intelligent-Tiering Archive Access or Deep Archive
+      Access tiers (which s3-research-bucket.yaml enables), can't be read through the
+      mount until you restore them with the S3 console or CLI (hours). This template
+      does not change an existing bucket's lifecycle rules. A new bucket uses
+      Intelligent-Tiering without archive tiers and deletes old file versions after 30 days.
     AllowedPattern: '^$|^[a-z0-9][a-z0-9.\-]{1,61}[a-z0-9]$'
     ConstraintDescription: 'Must be a valid S3 bucket name or blank'
 
   VpcId:
     Type: AWS::EC2::VPC::Id
-    Description: 'VPC for mount targets — must be the same VPC as your EC2 instances'
+    Description: 'VPC for the mount targets — must be the same VPC as the EC2 instance(s) that will mount this filesystem'
 
   SubnetIds:
     Type: List<AWS::EC2::Subnet::Id>
-    Description: 'Subnets for mount targets. Select at least 2 in different AZs for availability. Must be in the same VPC.'
+    Description: 'Subnets for mount targets — an instance can only mount from a mount target in its own AZ. Provide the subnet your instance runs in; for a single instance one subnet is enough (fully supported). Add a second subnet (different AZ) only if instances in two AZs will mount this filesystem. Must be in the VPC above.'
 
+  PermissionsBoundaryName:
+    Type: String
+    Default: ''  # permissions-boundary-default
+    Description: 'IAM permissions boundary policy in this account to attach to the roles this template creates. Leave as is; your administrator sets it.'
 Conditions:
+  HasPermissionsBoundary: !Not [!Equals [!Ref PermissionsBoundaryName, '']]
   HasOwner: !Not [!Equals [!Ref Owner, '']]
   CreateBucket: !Equals [!Ref ExistingS3BucketName, '']
+  # Detect a 2nd subnet without a length function: the whole list joined differs
+  # from just element [0] only when there are 2+ elements. This uses ONLY
+  # !Select [0] (always valid) and !Join over the whole list — both safe when the
+  # list has a single element. We deliberately do NOT support a 3rd mount target:
+  # a "has 3rd subnet" condition would have to reference !Select [1], which
+  # CloudFormation evaluates even when the list has one element (conditions are
+  # not short-circuited), failing the whole stack at CreateStack for the common
+  # single-subnet case. Two mount targets (1-2 AZs) covers S3 Files' recommended
+  # single-instance and dual-AZ use; a rare 3rd-AZ mount can be added manually.
+  HasSecondSubnet: !Not [!Equals [!Join [',', !Ref SubnetIds], !Select [0, !Ref SubnetIds]]]
 
 Resources:
   # Auto-created S3 bucket (when no existing bucket provided)
@@ -79,6 +105,36 @@ Resources:
     UpdateReplacePolicy: Delete
     Properties:
       BucketName: !Sub '${ProjectName}-s3files-${AWS::AccountId}-${AWS::Region}'
+      # ABAC makes the aws:ResourceTag/ManagedBy condition in
+      # examples/researcher-policy.json apply to this bucket, so researchers can write
+      # here and not to arbitrary buckets. S3 ignores bucket tags in IAM conditions
+      # unless ABAC is enabled.
+      AbacStatus: Enabled
+      # S3 Files REQUIRES the backing bucket to be versioned — AWS::S3Files::FileSystem
+      # fails to create otherwise ("Your bucket must have versioning enabled to create
+      # a file system"). This bucket is therefore exempt from ADR 0015 (versioning off
+      # by default); versioning here is a hard service requirement, not a choice. Note:
+      # this means the bucket must be emptied of all object versions before the stack
+      # can be deleted (see the teardown note in templates/README.md).
+      VersioningConfiguration:
+        Status: Enabled
+      # Objects move into S3 Intelligent-Tiering, which lowers the cost of data that isn't
+      # read. Only its instant tiers are used: S3 Files cannot read objects in the optional
+      # Archive Access or Deep Archive Access tiers, so this bucket does not enable them.
+      # Versioning keeps the old version of every overwritten or deleted file, billed like
+      # any other object, so old versions are deleted 30 days after they're replaced.
+      LifecycleConfiguration:
+        Rules:
+          - Id: MoveToIntelligentTiering
+            Status: Enabled
+            Transitions:
+              - StorageClass: INTELLIGENT_TIERING
+                TransitionInDays: 0
+          - Id: DeleteOldVersionsAfter30Days
+            Status: Enabled
+            NoncurrentVersionExpiration:
+              NoncurrentDays: 30
+            ExpiredObjectDeleteMarker: true
       BucketEncryption:
         ServerSideEncryptionConfiguration:
           - ServerSideEncryptionByDefault:
@@ -88,8 +144,6 @@ Resources:
         BlockPublicPolicy: true
         IgnorePublicAcls: true
         RestrictPublicBuckets: true
-      VersioningConfiguration:
-        Status: Enabled
       Tags:
         - Key: Project
           Value: !Ref ProjectName
@@ -117,12 +171,13 @@ Resources:
               - !Sub '${S3Bucket.Arn}/*'
             Condition:
               Bool:
-                'aws:SecureTransport': 'false'
+                'aws:SecureTransport': false
 
   # IAM role for S3 Files to access the bucket
   S3FilesRole:
     Type: AWS::IAM::Role
     Properties:
+      PermissionsBoundary: !If [HasPermissionsBoundary, !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/${PermissionsBoundaryName}', !Ref 'AWS::NoValue']
       RoleName: !Sub '${AWS::StackName}-s3files-role'
       AssumeRolePolicyDocument:
         Version: '2012-10-17'
@@ -166,6 +221,7 @@ Resources:
   VpcCidrLookupRole:
     Type: AWS::IAM::Role
     Properties:
+      PermissionsBoundary: !If [HasPermissionsBoundary, !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/${PermissionsBoundaryName}', !Ref 'AWS::NoValue']
       AssumeRolePolicyDocument:
         Version: '2012-10-17'
         Statement:
@@ -271,7 +327,9 @@ Resources:
         - Key: Environment
           Value: Research
 
-  # Mount targets — one per subnet
+  # Mount targets — one per provided subnet (1 or 2). An instance mounts from the
+  # mount target in its own AZ. MountTarget2 is created only when a 2nd subnet is
+  # provided. A single subnet is fully supported (the common single-instance case).
   MountTarget1:
     Type: AWS::S3Files::MountTarget
     Properties:
@@ -282,6 +340,7 @@ Resources:
 
   MountTarget2:
     Type: AWS::S3Files::MountTarget
+    Condition: HasSecondSubnet
     Properties:
       FileSystemId: !Ref FileSystem
       SubnetId: !Select [1, !Ref SubnetIds]

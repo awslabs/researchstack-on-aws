@@ -33,7 +33,7 @@ Added `EncryptionInTransit: true` to the existing EFS mount configuration in the
 
 The FSx Lustre template (`fsx-lustre.yaml`) defaults to `PERSISTENT_2` for all deployments. `SCRATCH_2` runs Lustre server version 2.10.x, which is incompatible with the 2.15.x Lustre client on Amazon Linux 2023 and recent Ubuntu AMIs. The mount fails with `EINVAL` (exit code 22) and the error: "Server MGS version (2.10.5.0) refused connection from this client with an incompatible version (2.15.6)."
 
-PERSISTENT_2 runs a compatible Lustre server version. The cost difference is negligible (~$0.005/GB/month), and PERSISTENT_2 provides data replication that SCRATCH_2 lacks.
+PERSISTENT_2 runs a compatible Lustre server version. The cost difference is small: $0.145 vs $0.140 per GB-month in us-east-1 for PERSISTENT_2 at 125 MB/s/TiB vs SCRATCH_2 (AWS Price List, December 2026; see [FSx for Lustre pricing](https://aws.amazon.com/fsx/lustre/pricing/)), and PERSISTENT_2 provides data replication that SCRATCH_2 lacks.
 
 ### 5. FSx Lustre Template — Simplified Parameters
 

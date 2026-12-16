@@ -63,7 +63,7 @@ Parameters:
 
   SubnetIds:
     Type: List<AWS::EC2::Subnet::Id>
-    Description: 'Subnets for EFS mount targets - use the same subnets where your EC2 instances run (select 2-3 in different AZs for high availability)'
+    Description: 'Subnets for EFS mount targets - use the same subnets where your EC2 instances run. One subnet is enough for a single AZ; add a second (different AZ) for cross-AZ access and higher availability.'
 
   FileSystemName:
     Type: String
@@ -82,12 +82,21 @@ Parameters:
       - DISABLED
     Description: 'Enable automatic daily backups (adds cost but recommended for production)'
 
+  PermissionsBoundaryName:
+    Type: String
+    Default: ''  # permissions-boundary-default
+    Description: 'IAM permissions boundary policy in this account to attach to the roles this template creates. Leave as is; your administrator sets it.'
 Conditions:
+  HasPermissionsBoundary: !Not [!Equals [!Ref PermissionsBoundaryName, '']]
   HasOwner: !Not [!Equals [!Ref Owner, '']]
+  # Detect a 2nd subnet using ONLY !Select [0] (always valid) and a whole-list
+  # !Join — both safe when the list has a single element. We do NOT test for a
+  # 3rd subnet: that would require !Select [1] inside a condition, which
+  # CloudFormation evaluates even for a 1-element list (conditions are not
+  # short-circuited), failing the whole stack at CreateStack. Two mount targets
+  # (1-2 AZs) is the max we can support while keeping the single-subnet case
+  # working; a rare 3rd-AZ mount target can be added manually.
   HasSecondSubnet: !Not [!Equals [!Join [',', !Ref SubnetIds], !Select [0, !Ref SubnetIds]]]
-  HasThirdSubnet: !And
-    - !Condition HasSecondSubnet
-    - !Not [!Equals [!Join [',', !Ref SubnetIds], !Join [',', [!Select [0, !Ref SubnetIds], !Select [1, !Ref SubnetIds]]]]]
 
 Resources:
   EfsFilesystem:
@@ -176,6 +185,7 @@ Resources:
   VpcCidrLookupRole:
     Type: AWS::IAM::Role
     Properties:
+      PermissionsBoundary: !If [HasPermissionsBoundary, !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/${PermissionsBoundaryName}', !Ref 'AWS::NoValue']
       AssumeRolePolicyDocument:
         Version: '2012-10-17'
         Statement:
@@ -241,15 +251,6 @@ Resources:
       SecurityGroups:
         - !Ref EfsSecurityGroup
       SubnetId: !Select [1, !Ref SubnetIds]
-
-  EfsMountTarget3:
-    Type: AWS::EFS::MountTarget
-    Condition: HasThirdSubnet
-    Properties:
-      FileSystemId: !Ref EfsFilesystem
-      SecurityGroups:
-        - !Ref EfsSecurityGroup
-      SubnetId: !Select [2, !Ref SubnetIds]
 
 Outputs:
   EFSFilesystemId:

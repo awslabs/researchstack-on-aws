@@ -1,0 +1,16 @@
+# ResearchStack MCP Server Configuration
+#
+# For open-source / single-account use: leave as-is (direct mode, user's default region).
+# For institutional deployment with Service Catalog: set deployment_mode and service_catalog section.
+
+# Deployment mode: "direct" (CloudFormation CreateStack) or "service-catalog" (ProvisionProduct)
+deployment_mode: direct
+
+# Prevent AI-initiated stack deletion (default: false).
+# Set to true in environments where researchers should not destroy resources via the AI.
+deletion_protection: false
+
+# Only used when deployment_mode is "service-catalog"
+service_catalog:
+  region: us-east-1        # Region where the SC portfolio lives
+  # portfolio_id: ""       # Optional: auto-discovered from region if omitted

@@ -17,20 +17,23 @@ Cost optimization matters at every phase of the research lifecycle — from choo
 
 **S3 Intelligent Tiering** (Automatic)
 - Moves data between access tiers automatically based on usage patterns — frequently accessed data stays in a fast tier, infrequently accessed data moves to cheaper tiers
-- No retrieval fees — even for data that moves to the archive tiers within Intelligent Tiering (unlike [S3 Glacier](https://aws.amazon.com/s3/storage-classes/glacier/), which charges per retrieval request)
-- Saves 70-95% on infrequently accessed data
-- **All ResearchStack S3 templates use this by default**
+- Infrequently accessed data moves to lower-cost tiers automatically ([S3 pricing](https://aws.amazon.com/s3/pricing/)). Objects of 128 KB or more pay a small monthly monitoring fee per object; smaller objects stay in S3 Standard
+- **All ResearchStack S3 templates use this by default.** A lifecycle rule moves uploads into Intelligent-Tiering on day 0
+- **Archive tiers (research and SageMaker buckets only):** objects not read for 90 days move to Archive Access, and after 180 days to Deep Archive Access. Archived objects can't be read until you restore them. A standard restore is free and takes 3–5 hours from Archive Access or up to 12 hours from Deep Archive Access; expedited restores from Archive Access take minutes and cost extra ([restore options](https://docs.aws.amazon.com/AmazonS3/latest/userguide/restoring-objects-retrieval-options.html)). Restored objects move back to the Frequent Access tier. Restore one object with `aws s3api restore-object --bucket BUCKET --key KEY --restore-request '{}'`, or many with S3 Batch Operations. If you need every file readable at all times, remove the archive tiers from the bucket (S3 console → bucket → Properties → Intelligent-Tiering Archive configurations)
 
 **EFS Lifecycle Management**
-- Moves files not accessed for 30 days to the Infrequent Access tier (~$0.016/GB vs ~$0.30/GB for Standard)
-- Saves ~90% on inactive files
+- Moves files not accessed for 30 days to the Infrequent Access tier ($0.025 vs $0.30 per GB-month for Standard, us-east-1 list prices; see [EFS pricing](https://aws.amazon.com/efs/pricing/))
+- About 90% less per GB for inactive files
 - Transparent to applications — files move back to Standard automatically on next access
 - **The ResearchStack EFS template enables this by default** (`TransitionToIA: AFTER_30_DAYS`)
 
 **S3 Files (Filesystem on S3)**
-- Mount an S3 bucket as a POSIX filesystem — read/write files directly at the cost of S3 (~13x cheaper than EFS Standard)
+- Mount an S3 bucket as a POSIX filesystem — read/write files directly while the data stays in S3, billed at S3 storage rates plus S3 Files charges for the active working set and data access ([S3 pricing](https://aws.amazon.com/s3/pricing/))
 - Best for single-instance workloads or read-heavy access patterns
-- **The recommended storage choice for EC2** — set `SharedStorageBucketName` when deploying and the template creates an S3 Files filesystem mounted at `/mnt/s3files`. Storage is opt-in (decoupled from compute), so choose it deliberately — see [Storage Options for EC2](../templates/README.md#storage-options-for-ec2)
+- **The recommended mounted-storage choice for EC2** — deploy `s3-files.yaml` (it wraps a new or existing bucket) and pass its `FileSystemId` to the EC2 template's `S3FilesFileSystemId` parameter to mount it at `/mnt/s3files`. Storage is decoupled from compute, so choose it deliberately — see [Storage Options for EC2](../templates/README.md#storage-options-for-ec2)
+- **Versioning is required on the backing bucket.** S3 Files won't create a filesystem on a bucket without versioning. A new bucket (leave `ExistingS3BucketName` blank) is created with versioning enabled automatically. If you point at an existing bucket, enable it first: `aws s3api put-bucket-versioning --bucket <name> --versioning-configuration Status=Enabled`. (This is the one exception to ResearchStack's versioning-off default — see ADR 0015.)
+- **Versioning costs storage.** Every time a file is overwritten or deleted, S3 keeps the old version, billed like any other object. Workloads that rewrite large files (checkpoints, intermediate results) can multiply storage cost. A new S3 Files bucket deletes old versions 30 days after they're replaced, so the extra cost is at most about 30 days of overwritten data; deleted or overwritten files can be recovered for those 30 days. An existing bucket keeps whatever lifecycle rules it already has, so add a noncurrent-version expiration rule yourself if it has none.
+- **A new S3 Files bucket uses Intelligent-Tiering without archive tiers**, because S3 Files can't read objects in the Archive Access or Deep Archive Access tiers. If you point S3 Files at an existing bucket that uses archive tiers or S3 Glacier storage classes (a bucket from `s3-research-bucket.yaml` does), archived files fail to read through the mount until you restore them with the S3 console or CLI (see the restore note above). Restoring from the mount itself isn't possible.
 - Use EFS instead when multiple instances need concurrent write access to the same files
 
 **Delete Unused Resources**
@@ -44,9 +47,9 @@ Cost optimization matters at every phase of the research lifecycle — from choo
 - **SageMaker**: SageMaker Studio apps (JupyterLab, Code Editor) auto-stop when idle — compute only runs during active sessions, training jobs, or inference. No manual action needed for most workloads.
 - **EC2**: ResearchStack EC2 templates include an idle shutdown feature that automatically stops instances when CPU utilization stays below 5% for a configurable period (default: 120 minutes). This catches the common case of a researcher finishing for the day and forgetting to stop the instance. You can disable it or adjust the duration via template parameters.
 - **ParallelCluster**: Compute nodes auto-terminate after idle timeout (default: 10 minutes). The head node stays running — stop it manually via the EC2 console or CLI when the cluster isn't in use.
-- Savings: 50-70% for intermittent workloads
+- Savings depend on usage: an instance used 8 hours a day on weekdays runs about a quarter of the hours in a month
 
-**Use Spot Instances** (up to 70% savings)
+**Use Spot Instances** (discounts of up to 90% vs On-Demand)
 - [Spot Instances](https://aws.amazon.com/ec2/spot/) use spare EC2 capacity at a steep discount, but AWS can reclaim them with 2 minutes notice. Use for fault-tolerant workloads only — batch jobs, training runs with checkpointing, or any work that can be interrupted and restarted.
 - EC2 templates: set `PricingModel` to `spot` — instance stops (not terminates) on interruption, preserving your data
 - Spot Fleet template (`ec2-spot-fleet.yaml`): spreads across multiple instance types and AZs for better availability
@@ -76,20 +79,19 @@ Cost optimization isn't a one-time activity — it should be considered at every
 - Minimal compute costs — data ingestion is typically lightweight
 
 **Phase 2B (Exploration)**
-- Use [Spot Instances](https://aws.amazon.com/ec2/spot/) for fault-tolerant experimentation (up to 70% savings) — if a job gets interrupted, just rerun it
+- Use [Spot Instances](https://aws.amazon.com/ec2/spot/) for fault-tolerant experimentation (discounts of up to 90% vs On-Demand) — if a job gets interrupted, just rerun it
 - Idle shutdown (enabled by default on EC2 templates) catches forgotten instances
 - Start with smaller instance types and scale up only if needed — exploration rarely needs the largest instances
 - Delete failed experiments and their resources promptly — unused EBS volumes and snapshots accumulate cost silently
 
 **Phase 2C (Production)**
-- Consider [Savings Plans](https://aws.amazon.com/savingsplans/) for stable, predictable workloads running months or longer — the 1-year commitment typically breaks even around 7-9 months, so short-term projects won't benefit
+- Consider [Savings Plans](https://aws.amazon.com/savingsplans/) for stable, predictable workloads running months or longer — a 1-year commitment only pays off if you would otherwise run that compute for most of the year, so short-term projects won't benefit
 - Use ParallelCluster auto-scaling — compute nodes launch on job submission and terminate when idle, so you only pay for active computation
 - Keep compute and data in the same region to minimize [data transfer costs](https://aws.amazon.com/ec2/pricing/on-demand/#Data_Transfer)
-- Schedule batch jobs during off-peak hours if your workload is flexible — spot pricing is often lower overnight and on weekends
 
 **Phase 3 (Archival)**
-- Move final datasets to [S3 Glacier Deep Archive](https://aws.amazon.com/s3/storage-classes/glacier/) (~$0.00099/GB/month — the cheapest storage option)
-- Delete all compute resources (EC2 instances, ParallelCluster stacks, SageMaker domains)
+- Move final datasets to [S3 Glacier Deep Archive](https://aws.amazon.com/s3/storage-classes/glacier/) (~$0.00099/GB-month in us-east-1, the lowest-cost S3 storage class)
+- Delete all compute resources (EC2 instances, ParallelCluster stacks, SageMaker domains). Deleting a SageMaker domain keeps its home directory EFS, which keeps billing until you delete it; see [Deleting Resources](../templates/README.md#deleting-resources)
 - Keep only final results and raw data — intermediate outputs can be regenerated if needed
 
 ### Networking Optimization
@@ -100,7 +102,7 @@ Cost optimization isn't a one-time activity — it should be considered at every
 - Avoid unnecessary cross-region transfers — if your data is in `us-east-1`, run your compute there too
 
 **NAT Gateway Costs**
-- NAT gateways have a base cost (~$32/month) plus per-GB data processing charges
+- A NAT gateway costs about $33/month at its hourly rate ($0.045/hr, us-east-1 list price), plus $0.045 per GB processed ([VPC pricing](https://aws.amazon.com/vpc/pricing/))
 - The Research VPC template includes a NAT gateway for private subnet internet access
 - To reduce costs: use [VPC endpoints](https://docs.aws.amazon.com/vpc/latest/privatelink/what-is-privatelink.html) for AWS services (S3, DynamoDB endpoints are free), and delete the VPC stack when not in use
 
@@ -161,7 +163,7 @@ aws cloudformation create-stack \
   --parameters \
     ParameterKey=BudgetName,ParameterValue=lab-monthly \
     ParameterKey=BudgetAmountUSD,ParameterValue=5000 \
-    ParameterKey=NotificationEmail,ParameterValue=pi@university.edu
+    ParameterKey=NotificationEmail,ParameterValue=researcher@example.com
 ```
 
 **Per cost center (tag-filtered).** Set `CostCenter` (optionally `ProjectName`) to track spend for a specific grant across a shared account. This **requires the cost allocation tag to be activated first** — see [Activating Cost Allocation Tags](#activating-cost-allocation-tags). Until the tag is activated, a filtered budget silently tracks $0 (the template's stack outputs flag this). Activation is a management-account action and takes ~24h.

@@ -47,7 +47,7 @@ behavior), and make the documentation accurate and opinionated:
 - An EC2 instance gets no shared storage unless the user sets one of the four
   parameters. Default remains EBS-root-only.
 - **S3 Files is the recommended storage choice** for single-instance research
-  workloads (~13x cheaper than EFS, POSIX mount). Docs recommend it explicitly
+  workloads (POSIX mount; data is billed at S3 storage rates plus S3 Files charges for the active working set and data access). Docs recommend it explicitly
   and show the one-parameter path (`SharedStorageBucketName`), while being clear
   it is a deliberate choice, not an automatic default.
 - Remove all references to the non-existent `AutoCreateStorage` parameter and the
@@ -81,3 +81,10 @@ behavior), and make the documentation accurate and opinionated:
   only the default would change.
 - **Leave docs as-is** — not viable; they describe a parameter that doesn't exist
   and behavior that doesn't happen, which actively misleads users and AI tooling.
+
+## Revision note (2026-11-13)
+
+The Decision originally gave a cost ratio against EFS. It compared storage prices only,
+ignored S3 Files' own charges, and had no source, so it was replaced with the billing
+model ([S3 Files metering](https://docs.aws.amazon.com/AmazonS3/latest/userguide/s3-files-metering.html)).
+The recommendation itself is unchanged. Changed during the security review.

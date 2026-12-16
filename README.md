@@ -2,7 +2,7 @@
 
 Deploy research computing infrastructure on AWS in minutes — EC2, S3, EFS, SageMaker, ParallelCluster, and more — with built-in security, cost tracking, and governance. From a single researcher to a multi-account institution.
 
-> **Note:** Review templates against your institution's security and compliance requirements before production use. These templates follow AWS security best practices (encryption, IMDSv2, least-privilege IAM).
+> **Note:** This project is sample/reference code provided as-is, not production-certified software. The templates follow AWS security best practices (encryption, IMDSv2, least-privilege IAM), but you should review and evaluate all of it — templates and the MCP server — against your institution's security, compliance, and operational requirements before production use.
 
 ## Why ResearchStack?
 
@@ -18,11 +18,11 @@ Deploy research computing infrastructure on AWS in minutes — EC2, S3, EFS, Sag
 | Compute | ec2-compute-optimized.yaml | Compute-optimized (C-series) instances for simulations and batch processing |
 | Compute | ec2-memory-optimized.yaml | Memory-optimized (R-series) instances for genomics and large in-memory datasets |
 | Compute | ec2-accelerated-gpu.yaml | GPU instances (G-series for inference, P-series for training via [Capacity Blocks](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/ec2-capacity-blocks.html)) |
-| Compute | ec2-spot-fleet.yaml | Cost-optimized [Spot](https://aws.amazon.com/ec2/spot/) instances across multiple types and AZs (up to 70% savings) |
+| Compute | ec2-spot-fleet.yaml | Cost-optimized [Spot](https://aws.amazon.com/ec2/spot/) instances across multiple types and AZs (discounts of up to 90% vs On-Demand) |
 | Compute | parallelcluster-hpc.yaml | Slurm HPC cluster with auto-scaling and optional remote desktop |
-| Storage | s3-research-bucket.yaml | Encrypted S3 bucket with versioning and intelligent tiering |
+| Storage | s3-research-bucket.yaml | Encrypted S3 bucket with intelligent tiering |
 | Storage | efs-shared-storage.yaml | Shared network filesystem (NFS) across multiple instances |
-| Storage | s3-files.yaml | Mount S3 as a POSIX filesystem via NFS (~13x cheaper than EFS) |
+| Storage | s3-files.yaml | Mount S3 as a POSIX filesystem via NFS (data billed at S3 storage rates) |
 | Storage | fsx-lustre.yaml | High-throughput parallel filesystem for compute-intensive I/O |
 | ML | sagemaker-studio.yaml | Managed Jupyter environment with GPU support |
 | Governance | budget-alert.yaml | Monthly budget tracking by cost center with email alerts |
@@ -47,23 +47,9 @@ The console provides dropdowns for VPCs, subnets, and instance types — easiest
 
 Most templates require a VPC. Deploy the [Research VPC](templates/README.md#networking-networking) template first if you don't have one.
 
-### Deploy via CLI (repeatable deployments)
+### Deploy via AI assistant (MCP server)
 
-For scripted or repeatable deployments, use `deploy.sh` with a parameter file. Pre-built configs for every template are in `params/` — copy one, fill in your values (VPC, subnet, project name), and deploy:
-
-```bash
-# 1. Copy a parameter file and fill in your values
-cp params/compute-ec2.json params/my-project.json
-# Edit my-project.json — replace REPLACE_ME with your VPC, subnet, project name, etc.
-
-# 2. Preview the deployment
-./deploy.sh --config params/my-project.json --dry-run
-
-# 3. Deploy
-./deploy.sh --config params/my-project.json
-```
-
-See [params/README.md](params/README.md) for all available configs and commands to find your VPC/subnet IDs.
+The [ResearchStack MCP server](mcp-server/README.md) lets an agentic tool such as Kiro or Claude Desktop recommend templates, estimate costs, and deploy and manage stacks through conversation. It deploys either directly through CloudFormation or through a Service Catalog portfolio.
 
 ### Deploy via Service Catalog (optional governance layer)
 
@@ -87,7 +73,7 @@ Delete the CloudFormation stack to clean up all resources and stop costs. S3 buc
 
 All resources are tagged automatically: Project, CostCenter, Owner, ManagedBy, Environment. Use these in [Cost Explorer](https://console.aws.amazon.com/cost-management/home#/cost-explorer) for quick visibility or [Data Exports](https://docs.aws.amazon.com/cur/latest/userguide/what-is-data-exports.html) for detailed CSV-based per-grant chargeback. If you're just testing, any value works for ProjectName and CostCenter — they're resource tags, not billing constructs. See the [Cost Optimization Guide](docs/cost-optimization-guide.md) for budgets, Savings Plans, and cost strategies.
 
-For access control, we recommend [IAM Identity Center](https://aws.amazon.com/iam/identity-center/) (IDC) as the identity foundation — single sign-on across all your AWS accounts. The simplest model is account-level isolation: one AWS account per lab or research group, with IDC permission sets granting access. The account boundary is the access control. See [`examples/researcher-policy.json`](examples/researcher-policy.json) for a ready-to-use least-privilege IAM policy (Service Catalog, SSM, EC2 start/stop, S3, SageMaker Studio, and Cost Explorer access). For Service Catalog deployments, see [Granting Portfolio Access](docs/service-catalog-guide.md#granting-portfolio-access).
+For access control, we recommend [IAM Identity Center](https://aws.amazon.com/iam/identity-center/) (IDC) as the identity foundation — single sign-on across all your AWS accounts. The simplest model is account-level isolation: one AWS account per lab or research group, with IDC permission sets granting access. The account boundary is the primary access control. See [`examples/researcher-policy.json`](examples/researcher-policy.json) for a ready-to-use researcher IAM policy (Service Catalog, SSM, EC2 start/stop, S3, SageMaker Studio, and Cost Explorer access). It lets researchers read any bucket, but only write to buckets, and start, stop or connect to instances, tagged `ManagedBy=ResearchStack` (which the templates apply). It still assumes one account per lab, not accounts shared by multiple labs. Buckets that existed before this policy need S3 ABAC enabled before researchers can write to them: `aws s3api put-bucket-abac --bucket NAME --abac-status Status=Enabled` ([ADR 0023](ADRs/0023-researcher-policy-tag-scoped-writes.md)). For Service Catalog deployments, see [Granting Portfolio Access](docs/service-catalog-guide.md#granting-portfolio-access).
 
 ## Architecture
 
@@ -105,7 +91,7 @@ graph LR
         R2[Researcher] -->|Log in| Spoke
     end
 
-    Acct -->|"CFN console / deploy.sh"| T[ResearchStack Templates]
+    Acct -->|"CFN console / MCP server"| T[ResearchStack Templates]
     Spoke -->|"Browse & Launch"| T
     T --> R["Deployed & Tagged Resources
     EC2 · S3 · EFS · SageMaker · PCluster · VPC"]
@@ -114,7 +100,7 @@ graph LR
 ```
 
 - **Direct deployment**: Deploy templates via the CloudFormation console, CLI, or AI assistant — simplest for single accounts and small teams
-- **[Service Catalog](https://aws.amazon.com/servicecatalog/)** (optional governance layer): Adds launch roles, OU sharing, and standardized permissions across multiple accounts. Recommended for institutions managing many researcher accounts — ensures every deployment uses least-privilege IAM and tagged resources without relying on individual researcher discipline. Not required to use ResearchStack templates.
+- **[Service Catalog](https://aws.amazon.com/servicecatalog/)** (optional governance layer): Adds launch roles, OU sharing, and standardized permissions across multiple accounts. Recommended for institutions managing many researcher accounts: deployments go through admin-defined launch roles and tagged templates instead of relying on individual researcher discipline. Not required to use ResearchStack templates.
 
 Both paths use the same templates and produce the same tagged resources.
 
@@ -128,9 +114,8 @@ researchstack/
 │   ├── ml/                  # SageMaker
 │   ├── networking/          # VPC
 │   └── governance/          # Budget alerts
-├── params/                   # Parameter files for deploy.sh
 ├── examples/                 # Researcher IAM policy
-├── deploy.sh                 # CLI deploy helper
+├── mcp-server/               # MCP server for AI-assisted deployment
 ├── service-catalog/          # CDK code for Service Catalog governance layer
 ├── docs/                    # Guides and documentation
 └── ADRs/                    # Architecture Decision Records
@@ -139,7 +124,6 @@ researchstack/
 ## Documentation
 
 - [Templates README](templates/README.md) — Template details, instance types, OS options
-- [Parameter Files](params/README.md) — Deploy configs and resource lookup commands
 - [Research Lifecycle Guide](docs/research-lifecycle-guide.md) — Map research phases to templates
 - [Cost Optimization Guide](docs/cost-optimization-guide.md) — Budgeting, Savings Plans, cost strategies
 - [FAQ](docs/faq.md) — Connecting, costs, security, configuration

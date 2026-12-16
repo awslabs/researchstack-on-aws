@@ -53,18 +53,20 @@ class AssetsStack(Stack):
             ],
         )
 
-        # Allow member accounts in the org to read template artifacts
-        self.assets_bucket.add_to_resource_policy(
-            iam.PolicyStatement(
-                effect=iam.Effect.ALLOW,
-                principals=[iam.OrganizationPrincipal(organization_id)],
-                actions=["s3:GetObject", "s3:ListBucket"],
-                resources=[
-                    f"{self.assets_bucket.bucket_arn}/*",
-                    self.assets_bucket.bucket_arn,
-                ],
+        # Allow member accounts in the org to read template artifacts.
+        # Skipped in single-account mode (no organization_id): only the hub reads them.
+        if organization_id:
+            self.assets_bucket.add_to_resource_policy(
+                iam.PolicyStatement(
+                    effect=iam.Effect.ALLOW,
+                    principals=[iam.OrganizationPrincipal(organization_id)],
+                    actions=["s3:GetObject", "s3:ListBucket"],
+                    resources=[
+                        f"{self.assets_bucket.bucket_arn}/*",
+                        self.assets_bucket.bucket_arn,
+                    ],
+                )
             )
-        )
 
         CfnOutput(self, "AssetsBucketName", value=self.assets_bucket.bucket_name)
         CfnOutput(self, "AssetsBucketArn", value=self.assets_bucket.bucket_arn)

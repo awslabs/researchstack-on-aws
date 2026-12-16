@@ -70,23 +70,32 @@
       ]
     },
     {
-      "Sid": "EC2Access",
+      "Sid": "EC2ReadOnly",
       "Effect": "Allow",
       "Action": [
         "ec2:Describe*",
-        "ec2:StartInstances",
-        "ec2:StopInstances",
         "compute-optimizer:Get*"
       ],
       "Resource": "*"
     },
     {
-      "Sid": "SSMSessionManager",
+      "Sid": "EC2StartStopResearchStackInstances",
       "Effect": "Allow",
       "Action": [
-        "ssm:StartSession",
-        "ssm:TerminateSession",
-        "ssm:ResumeSession",
+        "ec2:StartInstances",
+        "ec2:StopInstances"
+      ],
+      "Resource": "arn:aws:ec2:*:*:instance/*",
+      "Condition": {
+        "StringEquals": {
+          "aws:ResourceTag/ManagedBy": "ResearchStack"
+        }
+      }
+    },
+    {
+      "Sid": "SSMReadOnly",
+      "Effect": "Allow",
+      "Action": [
         "ssm:DescribeSessions",
         "ssm:GetConnectionStatus",
         "ssm:DescribeInstanceInformation"
@@ -94,13 +103,42 @@
       "Resource": "*"
     },
     {
-      "Sid": "S3DataAccess",
+      "Sid": "SSMStartSessionOnResearchStackInstances",
+      "Effect": "Allow",
+      "Action": "ssm:StartSession",
+      "Resource": "arn:aws:ec2:*:*:instance/*",
+      "Condition": {
+        "StringEquals": {
+          "ssm:resourceTag/ManagedBy": "ResearchStack"
+        }
+      }
+    },
+    {
+      "Sid": "SSMDefaultShellDocument",
+      "Effect": "Allow",
+      "Action": "ssm:StartSession",
+      "Resource": "arn:aws:ssm:*:*:document/SSM-SessionManagerRunShell"
+    },
+    {
+      "Sid": "SSMManageOwnSessions",
+      "Effect": "Allow",
+      "Action": [
+        "ssm:TerminateSession",
+        "ssm:ResumeSession"
+      ],
+      "Resource": "arn:aws:ssm:*:*:session/*",
+      "Condition": {
+        "StringEquals": {
+          "ssm:resourceTag/aws:ssmmessages:session-id": "${aws:userid}"
+        }
+      }
+    },
+    {
+      "Sid": "S3ReadAnyBucket",
       "Effect": "Allow",
       "Action": [
         "s3:GetObject",
         "s3:GetObjectVersion",
-        "s3:PutObject",
-        "s3:DeleteObject",
         "s3:ListBucket",
         "s3:ListBucketVersions",
         "s3:ListAllMyBuckets",
@@ -110,18 +148,30 @@
       "Resource": "*"
     },
     {
-      "Sid": "SageMakerStudioAccess",
+      "Sid": "S3WriteResearchStackBuckets",
       "Effect": "Allow",
       "Action": [
-        "sagemaker:CreatePresignedDomainUrl",
+        "s3:PutObject",
+        "s3:DeleteObject",
+        "s3:RestoreObject"
+      ],
+      "Resource": "arn:aws:s3:::*/*",
+      "Condition": {
+        "StringEquals": {
+          "aws:ResourceTag/ManagedBy": "ResearchStack"
+        }
+      }
+    },
+    {
+      "Sid": "SageMakerStudioReadOnly",
+      "Effect": "Allow",
+      "Action": [
         "sagemaker:DescribeDomain",
         "sagemaker:DescribeUserProfile",
+        "sagemaker:DescribeApp",
         "sagemaker:ListApps",
         "sagemaker:ListDomains",
-        "sagemaker:ListUserProfiles",
-        "sagemaker:CreateApp",
-        "sagemaker:DeleteApp",
-        "sagemaker:DescribeApp"
+        "sagemaker:ListUserProfiles"
       ],
       "Resource": "*"
     },

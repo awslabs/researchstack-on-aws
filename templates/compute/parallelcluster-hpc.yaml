@@ -140,7 +140,7 @@ Parameters:
 
   ComputePricingModel:
     Type: String
-    Description: 'Pricing model for compute nodes. Spot saves up to 70% but instances can be interrupted. Use On-Demand for critical workloads.'
+    Description: 'Pricing model for compute nodes. Spot is discounted up to 90% vs On-Demand but instances can be interrupted. Use On-Demand for critical workloads.'
     AllowedValues: ['SPOT', 'ONDEMAND']
     Default: 'ONDEMAND'
 
@@ -201,9 +201,9 @@ Parameters:
   AllowedIps:
     Type: String
     Default: ''
-    Description: 'CIDR block for SSH (port 22) and DCV (port 8443) access. For example, 203.0.113.0/24 for your office or 0.0.0.0/0 for anywhere. Required when a key pair is provided or DCV is enabled.'
-    AllowedPattern: '^$|^(\d{1,3}\.){3}\d{1,3}/\d{1,2}$'
-    ConstraintDescription: 'Must be a valid CIDR block (e.g., 10.0.0.0/8, 0.0.0.0/0) or blank'
+    Description: 'CIDR block for SSH (port 22) and DCV (port 8443) access: your IP as /32 (find it at https://checkip.amazonaws.com) or your campus range, prefix /8 or narrower. Required when a key pair is provided or DCV is enabled.'
+    AllowedPattern: '^$|^(\d{1,3}\.){3}\d{1,3}/([89]|[12]\d|3[0-2])$'
+    ConstraintDescription: 'Must be blank or an IPv4 CIDR with prefix /8 to /32 (e.g., 203.0.113.10/32 for one IP, 198.51.100.0/24 for an office). Open or near-open ranges (/0 to /7) are not allowed.'
 
   DCVPassword:
     Type: String
@@ -213,19 +213,24 @@ Parameters:
     AllowedPattern: '^$|^.{8,}$'
     ConstraintDescription: 'Must be at least 8 characters or blank (when DCV is disabled)'
 
+  PermissionsBoundaryName:
+    Type: String
+    Default: ''  # permissions-boundary-default
+    Description: 'IAM permissions boundary policy in this account to attach to the roles this template and ParallelCluster create. Leave as is; your administrator sets it.'
 Rules:
   RequireAllowedIpsForSSH:
     RuleCondition: !Not [!Equals [!Ref KeyPairName, '']]
     Assertions:
       - Assert: !Not [!Equals [!Ref AllowedIps, '']]
-        AssertDescription: 'AllowedIps is required when a key pair is provided (controls SSH access on port 22). Use 0.0.0.0/0 to allow from anywhere.'
+        AssertDescription: 'AllowedIps is required when a key pair is provided (controls SSH access on port 22). Use your IP as /32 (https://checkip.amazonaws.com) or your campus range.'
   RequireAllowedIpsForDCV:
     RuleCondition: !Equals [!Ref EnableDCV, 'yes']
     Assertions:
       - Assert: !Not [!Equals [!Ref AllowedIps, '']]
-        AssertDescription: 'AllowedIps is required when DCV is enabled (controls DCV access on port 8443). Use 0.0.0.0/0 to allow from anywhere.'
+        AssertDescription: 'AllowedIps is required when DCV is enabled (controls DCV access on port 8443). Use your IP as /32 (https://checkip.amazonaws.com) or your campus range.'
 
 Conditions:
+  HasPermissionsBoundary: !Not [!Equals [!Ref PermissionsBoundaryName, '']]
   HasOwner: !Not [!Equals [!Ref Owner, '']]
   HasCustomAmi: !Not [!Equals [!Ref CustomAmiId, '']]
   HasKeyPair: !Not [!Equals [!Ref KeyPairName, '']]
@@ -240,6 +245,48 @@ Conditions:
     - !Equals [!Ref OperatingSystem, 'ubuntu2404']
 
 Resources:
+  # With a permissions boundary, the ParallelCluster IAM policies and Lambda role come from
+  # AWS's own policies stack with its PermissionsBoundaryPolicy set. That puts the boundary on
+  # the provider's Lambda role and requires it on every role ParallelCluster creates. The
+  # provider stack below then uses that role instead of creating its own (ADR 0025).
+  PclusterPolicies:
+    Type: AWS::CloudFormation::Stack
+    Condition: HasPermissionsBoundary
+    Properties:
+      TemplateURL: !Sub 'https://${AWS::Region}-aws-parallelcluster.s3.${AWS::Region}.${AWS::URLSuffix}/parallelcluster/3.15.0/templates/policies/policies.yaml'
+      Parameters:
+        EnableIamAdminAccess: 'true'
+        PermissionsBoundaryPolicy: !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/${PermissionsBoundaryName}'
+      Tags:
+        - Key: ManagedBy
+          Value: ResearchStack
+  # The provider attaches EventBridge and S3 policies only to a Lambda role it creates
+  # itself, so they are attached here when the role comes from PclusterPolicies.
+  PclusterProviderExtraPolicy:
+    Type: AWS::IAM::Policy
+    Condition: HasPermissionsBoundary
+    Properties:
+      PolicyName: pcluster-provider-events-s3
+      Roles:
+        - !Select [1, !Split ['/', !GetAtt PclusterPolicies.Outputs.ParallelClusterLambdaRoleArn]]
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Action:
+              - events:PutRule
+              - events:DeleteRule
+              - events:PutTargets
+              - events:RemoveTargets
+            Resource: !Sub 'arn:${AWS::Partition}:events:${AWS::Region}:${AWS::AccountId}:rule/*'
+          - Effect: Allow
+            Action:
+              - s3:*Object
+              - s3:ListBucket
+              - s3:ListBucketVersions
+            Resource:
+              - !Sub 'arn:${AWS::Partition}:s3:::*-pclustercustomresourcebu*'
+              - !Sub 'arn:${AWS::Partition}:s3:::*-pclustercustomresourcebu*/*'
   # AWS-provided ParallelCluster custom resource provider
   PclusterClusterProvider:
     Type: AWS::CloudFormation::Stack
@@ -247,7 +294,19 @@ Resources:
       TemplateURL: !Sub
         - 'https://${AWS::Region}-aws-parallelcluster.s3.${AWS::Region}.${AWS::URLSuffix}/parallelcluster/3.15.0/templates/custom_resource/cluster.yaml'
         - {}
+      Parameters:
+        CustomLambdaRole: !If
+          - HasPermissionsBoundary
+          - !GetAtt PclusterPolicies.Outputs.ParallelClusterLambdaRoleArn
+          - !Ref 'AWS::NoValue'
       Tags:
+        # References PclusterProviderExtraPolicy so CloudFormation deletes the cluster and this
+        # provider before that policy. Without it the cluster delete loses its S3 access.
+        - !If
+          - HasPermissionsBoundary
+          - Key: researchstack:provider-policy
+            Value: !Ref PclusterProviderExtraPolicy
+          - !Ref 'AWS::NoValue'
         - Key: Project
           Value: !Ref ProjectName
         - Key: CostCenter
@@ -267,6 +326,9 @@ Resources:
     Type: AWS::S3::Bucket
     Properties:
       BucketName: !Sub 'pcluster-${ClusterName}-${AWS::AccountId}'
+      # ABAC is intentionally NOT enabled: this bucket holds scripts the cluster nodes run
+      # as root at boot. Without ABAC the researcher policy's aws:ResourceTag write
+      # condition never matches, so researchers cannot modify them.
       BucketEncryption:
         ServerSideEncryptionConfiguration:
           - ServerSideEncryptionByDefault:
@@ -316,7 +378,7 @@ Resources:
               - !Sub '${BootstrapBucket.Arn}/*'
             Condition:
               Bool:
-                'aws:SecureTransport': 'false'
+                'aws:SecureTransport': false
 
   # Scoped IAM policy for head node to read DCV password from Secrets Manager.
   # Named with 'parallelcluster' prefix so the ParallelCluster Lambda's IAM admin
@@ -361,6 +423,7 @@ Resources:
   BootstrapUploadRole:
     Type: AWS::IAM::Role
     Properties:
+      PermissionsBoundary: !If [HasPermissionsBoundary, !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/${PermissionsBoundaryName}', !Ref 'AWS::NoValue']
       AssumeRolePolicyDocument:
         Version: '2012-10-17'
         Statement:
@@ -574,6 +637,7 @@ Resources:
   EIPAssociationRole:
     Type: AWS::IAM::Role
     Properties:
+      PermissionsBoundary: !If [HasPermissionsBoundary, !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/${PermissionsBoundaryName}', !Ref 'AWS::NoValue']
       AssumeRolePolicyDocument:
         Version: '2012-10-17'
         Statement:
@@ -644,6 +708,10 @@ Resources:
       ServiceToken: !GetAtt [PclusterClusterProvider, Outputs.ServiceToken]
       ClusterName: !Ref ClusterName
       ClusterConfiguration:
+        Iam: !If
+          - HasPermissionsBoundary
+          - PermissionsBoundary: !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/${PermissionsBoundaryName}'
+          - !Ref 'AWS::NoValue'
         Image:
           Os: !Ref OperatingSystem
           CustomAmi: !If [HasCustomAmi, !Ref CustomAmiId, !Ref 'AWS::NoValue']
@@ -689,11 +757,11 @@ Resources:
                 - !Ref 'AWS::NoValue'
           Dcv: !If
             - DCVEnabled
+            # AllowedIps is guaranteed non-empty by the RequireAllowedIpsForDCV
+            # rule, so we reference it directly — no 0.0.0.0/0 fallback that could
+            # silently expose the remote desktop to the whole internet.
             - Enabled: true
-              AllowedIps: !If
-                - HasAllowedIps
-                - !Ref AllowedIps
-                - 0.0.0.0/0
+              AllowedIps: !Ref AllowedIps
             - !Ref 'AWS::NoValue'
           CustomActions:
             OnNodeConfigured:
@@ -810,3 +878,7 @@ Outputs:
     Condition: DCVEnabled
     Description: 'Secrets Manager ARN for the DCV password (needed if adding DCV to login nodes)'
     Value: !Ref DCVPasswordSecret
+  DCVSecretsPolicyArn:
+    Condition: DCVEnabled
+    Description: 'IAM policy granting read access to the DCV password secret only (attach to login nodes when adding DCV)'
+    Value: !Ref DCVSecretsPolicy

@@ -16,10 +16,12 @@ from constructs import Construct
 
 from sc_constructs.launch_role import LaunchRoleConstruct
 from sc_constructs.launch_role_stackset_template import LaunchRoleStacksetProps
+from sc_constructs.permissions_boundary import PermissionsBoundaryConstruct
 from sc_constructs.portfolio_share import OrganizationNodeType, PortfolioShare
 from sc_constructs.stackset_factory import StacksetFactory
 from core.portfolio_config import PortfolioConfig, ProductConfig
 from utils.resource_naming import ServiceCatalogRoleNaming
+from utils.template_render import render_template
 
 logger = logging.getLogger(__name__)
 
@@ -76,6 +78,22 @@ class PortfolioStack(Stack):
 
         # StackSet factory for deploying launch roles to target accounts
         self.stackset_factory = StacksetFactory(self, "StacksetFactory")
+        # Permissions boundary for the roles products create: hub account here, spoke accounts
+        # through a StackSet (ADR 0025).
+        boundary = portfolio_config.permissions_boundary
+        if boundary:
+            PermissionsBoundaryConstruct(self, "PermissionsBoundary", name=boundary)
+            if portfolio_config.target_ous:
+                self.stackset_factory.create_permissions_boundary_stackset(
+                    stack_name=ServiceCatalogRoleNaming.get_stackset_name(
+                        product_name="permissions-boundary",
+                        portfolio_name=portfolio_config.name,
+                    ),
+                    boundary_name=boundary,
+                    target_regions=[Stack.of(self).region],
+                    target_ou_ids=portfolio_config.target_ous,
+                )
+
 
         # Add each product
         for product_cfg in portfolio_config.products:
@@ -88,6 +106,10 @@ class PortfolioStack(Stack):
             raise FileNotFoundError(
                 f"Template not found for product '{product_cfg.name}': {template_path}"
             )
+        # Products whose roles are created by a provider that cannot attach a boundary opt out
+        boundary = self.config.permissions_boundary if product_cfg.enforce_permissions_boundary else ""
+        template_path = render_template(template_path, boundary)
+
 
         # Create the SC product from the CloudFormation template file
         product = sc.CloudFormationProduct(
@@ -121,6 +143,7 @@ class PortfolioStack(Stack):
             portfolio_name=self.config.name,
             managed_policy_names=product_cfg.launch_role_policies,
             custom_policy=[vars(s) for s in product_cfg.custom_policy],
+            permissions_boundary=boundary or None,
         )
 
         # Add launch constraint using local role name (works cross-account for shared portfolios)
@@ -139,6 +162,7 @@ class PortfolioStack(Stack):
                     portfolio_name=self.config.name,
                     managed_policy_names=product_cfg.launch_role_policies,
                     custom_policy=[vars(s) for s in product_cfg.custom_policy],
+                    permissions_boundary=boundary,
                 ),
                 target_regions=[Stack.of(self).region],
                 target_ou_ids=self.config.target_ous,

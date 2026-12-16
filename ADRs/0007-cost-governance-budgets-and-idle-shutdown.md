@@ -13,7 +13,7 @@ Research institutions transitioning to cloud face a fundamental cost model shift
 
 1. **No spend visibility until the bill arrives.** Researchers and PIs don't have real-time awareness of how much their tagged resources are costing. By the time the monthly bill surfaces, overspend has already happened.
 
-2. **Idle instances accumulate cost silently.** A researcher spins up an EC2 instance for analysis, finishes for the day, and forgets to stop it. The instance runs overnight, over the weekend, through a holiday — burning budget on zero utilization. This is the single most common source of cloud waste in research environments.
+2. **Idle instances accumulate cost silently.** A researcher spins up an EC2 instance for analysis, finishes for the day, and forgets to stop it. The instance runs overnight, over the weekend, through a holiday — burning budget on zero utilization. This is a common source of cloud waste in research environments.
 
 ResearchStack templates already enforce cost tracking tags (`CostCenter`, `Project`, `Owner`) on all resources, and the cost optimization guide documents manual strategies. But there's no automated mechanism to alert on spend thresholds or prevent idle waste.
 
@@ -100,7 +100,7 @@ Budget Actions can apply an SCP to prevent launches at the Organizations level. 
 Considered making the EC2-embedded budget notify-only to keep templates simple. Rejected: if a researcher doesn't provision a governance budget (common in single-account setups), they'd have no enforcement mechanism at all. The per-instance stop action is ~25 lines of conditional CloudFormation and scopes enforcement to just that instance — low lift, high value.
 
 ### CloudWatch agent with custom idle metrics (logged-in users, process count)
-More accurate idle detection than CPU alone. Rejected for v1: requires installing and configuring the CloudWatch agent in UserData, adds a dependency, and increases template complexity. CPU-based detection catches the 80% case (truly idle instances) with zero additional dependencies.
+More accurate idle detection than CPU alone. Rejected for v1: requires installing and configuring the CloudWatch agent in UserData, adds a dependency, and increases template complexity. CPU-based detection catches the common case (truly idle instances) with zero additional dependencies.
 
 ### Network-based idle detection (NetworkPacketsIn)
 Catches whether anyone is connected, but background OS traffic (NTP, SSM agent heartbeats, DNS) creates a noisy baseline that varies by instance type and OS. Would require per-instance-type threshold tuning. Not worth the complexity for v1.
@@ -116,3 +116,9 @@ Catches whether anyone is connected, but background OS traffic (NTP, SSM agent h
 - The 12-24h lag on budget enforcement must be clearly documented to set expectations — this is not a real-time spending cap
 - Idle shutdown default-on means existing EC2 deployments (if updated) would gain this behavior — acceptable since the 90-minute threshold is conservative and the toggle allows opt-out
 - Cost allocation tags must be activated in the Billing console before budget tag filters work — documented in cost optimization guide
+
+## Revision note (2026-11-13)
+
+The idle-detection rationale originally cited a percentage of cases. It was a judgment call with
+no data behind it, so it was reworded. The decision is unchanged. Changed during the security
+review.

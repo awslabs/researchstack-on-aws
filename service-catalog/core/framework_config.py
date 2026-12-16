@@ -98,10 +98,19 @@ class FrameworkConfigLoader:
                 f"Invalid hub_region: '{d.hub_region}'",
                 "Use standard AWS region format like 'us-east-1'",
             )
-        if not d.organization_id or not re.match(r"^o-[a-z0-9]{10,32}$", d.organization_id):
+        # organization_id is optional: leave it empty for a single-account deployment
+        # (no OU sharing). OU sharing requires it.
+        if d.organization_id and not re.match(r"^o-[a-z0-9]{10,32}$", d.organization_id):
             raise FrameworkConfigError(
                 f"Invalid organization_id: '{d.organization_id}'",
-                "Set deployment.organization_id to your AWS Organization ID (o-xxxxxxxxxx)",
+                "Set deployment.organization_id to your AWS Organization ID (o-xxxxxxxxxx), "
+                "or leave it empty for a single-account deployment",
+            )
+        if config.available_ous and not d.organization_id:
+            raise FrameworkConfigError(
+                "available_ous is set but deployment.organization_id is empty",
+                "Set deployment.organization_id to share with OUs, "
+                "or set available_ous to [] for a single-account deployment",
             )
         from utils.resource_naming import NameValidator
         for ou_id in config.available_ous:

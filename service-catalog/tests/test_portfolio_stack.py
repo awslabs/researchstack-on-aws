@@ -146,6 +146,26 @@ class TestOUSharing:
         # PortfolioShare uses AwsCustomResource which creates a AWS::CloudFormation::CustomResource
         portfolio_with_ou_template.has_resource("Custom::AWS", Match.object_like({}))
 
+    def test_share_custom_resource_scoped_to_its_portfolio(self, portfolio_with_ou_template):
+        """The share custom resource manages exactly one portfolio, so its
+        create/update/delete/describe share permissions must target that
+        portfolio's ARN, not "*" (security review IAM finding on portfolio_share.py)."""
+        import json
+        share_actions = {"servicecatalog:CreatePortfolioShare", "servicecatalog:UpdatePortfolioShare",
+                         "servicecatalog:DeletePortfolioShare", "servicecatalog:DescribePortfolioShares"}
+        portfolio_ids = list(portfolio_with_ou_template.find_resources("AWS::ServiceCatalog::Portfolio"))
+        assert len(portfolio_ids) == 1
+        found = []
+        for pol in portfolio_with_ou_template.find_resources("AWS::IAM::Policy").values():
+            for stmt in pol["Properties"]["PolicyDocument"]["Statement"]:
+                actions = stmt["Action"] if isinstance(stmt["Action"], list) else [stmt["Action"]]
+                if share_actions & set(actions):
+                    found.append(stmt)
+        assert found, "no policy statement grants the portfolio share actions"
+        for stmt in found:
+            assert stmt["Resource"] != "*"
+            assert {"Ref": portfolio_ids[0]} in json.loads(json.dumps(stmt["Resource"]))["Fn::Join"][1]
+
     def test_creates_principal_association(self, portfolio_with_ou_template):
         portfolio_with_ou_template.has_resource_properties(
             "AWS::ServiceCatalog::PortfolioPrincipalAssociation",
